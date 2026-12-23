@@ -1,0 +1,175 @@
+{
+  "title": "The Last Note at Hotel Aurora",
+  "setting": "Rio de Janeiro, 1952. A stormy night at Hotel Aurora, Copacabana.",
+  "intro": "At 23:40, Vicente Albuquerque, owner of Hotel Aurora, was found dead in his office beside a half-finished whisky. The doctor smelled bitter almonds: cyanide. Three people had a motive. Rain has closed the streets. Nobody leaves until you solve the case.",
+  "victim": {
+    "name": "Vicente Albuquerque",
+    "description": "Hotel owner, 58. Charming in public, ruthless about money."
+  },
+  "culprit_id": "otavio",
+  "method": "Cyanide added to the office whisky bottle around 23:10.",
+  "motive": "Otávio had embezzled hotel funds for two years and Vicente had discovered it.",
+  "timeline": [
+    "22:30: Helena starts singing in the hotel club.",
+    "22:50: Vicente tells Otávio he will audit the ledger tomorrow.",
+    "23:05: Otávio leaves the lobby bar, claiming he needs to telephone.",
+    "23:10: Otávio takes the service stairs and poisons the bottle.",
+    "23:15: Rosa sees a man in a dark hat on the service stairs.",
+    "23:25: Otávio returns to the bar.",
+    "23:30: Vicente pours whisky.",
+    "23:40: Rosa finds the body while delivering towels."
+  ],
+  "solution": "It was Otávio Reis. He had embezzled hotel funds and Vicente planned to audit the ledger the next morning. He claimed he stayed at the bar all night, but Helena saw his stool empty for about twenty minutes around 23:00, and Rosa saw a man in a dark hat on the service stairs at 23:15. The torn ledger pages complete the case.",
+  "suspects": [
+    {
+      "id": "helena",
+      "name": "Helena Duarte",
+      "role": "Club singer",
+      "description": "Burgundy dress, a husky voice and the tired eyes of someone who sang all night.",
+      "look": {
+        "color": "#7a1f3d",
+        "accent": "#e0b04a",
+        "hat": false,
+        "height": 1.0,
+        "gender": "feminino"
+      },
+      "personality": "Elegant, ironic and proud. Sad when Vicente is mentioned.",
+      "relationship": "Vicente was my employer. He paid well.",
+      "alibi_claim": "I was singing on stage from 22:30 to 23:30. The club was full.",
+      "alibi_truth": "She really was on stage from 22:30 to 23:30.",
+      "knowledge": [
+        "From the stage I could see the lobby bar. Around 23:00, Otávio's usual stool was empty for about twenty minutes.",
+        "Vicente and Otávio argued quietly at the bar around 22:50, before the show. Vicente mentioned the books.",
+        "Vicente kept a bottle of Scotch in his office. Only he drank from it."
+      ],
+      "secrets": [
+        "I had been having an affair with Vicente for a year. He was going to end it and fire me."
+      ],
+      "is_culprit": false,
+      "nationality": null,
+      "speaks_portuguese": true
+    },
+    {
+      "id": "otavio",
+      "name": "Otávio Reis",
+      "role": "Partner and accountant",
+      "description": "An immaculate grey suit, dark fedora and an excessively polite smile.",
+      "look": {
+        "color": "#3b4252",
+        "accent": "#c9a227",
+        "hat": true,
+        "height": 1.06,
+        "gender": "masculino"
+      },
+      "personality": "Calm, formal and helpful. Irritated by questions about money or the books.",
+      "relationship": "Vicente and I were partners and friends for twenty years.",
+      "alibi_claim": "I stayed at the lobby bar all night, listening to Helena sing.",
+      "alibi_truth": "He left the bar at 23:05, took the service stairs and poisoned the whisky. He returned at 23:25.",
+      "knowledge": [
+        "Rosa, the maid, has been nervous. Guests have complained about missing jewellery.",
+        "Helena and Vicente seemed rather close for an employer and employee.",
+        "Vicente's office is on the second floor, near the service stairs."
+      ],
+      "secrets": [
+        "I had been diverting money from the hotel for two years.",
+        "I tore pages from the ledger that night.",
+        "I left the bar around 23:00. If confronted, I say I went to telephone my wife."
+      ],
+      "is_culprit": true,
+      "nationality": null,
+      "speaks_portuguese": true
+    },
+    {
+      "id": "rosa",
+      "name": "Rosa Lima",
+      "role": "Maid",
+      "description": "A starched uniform, restless hands and a soft voice. She avoids eye contact.",
+      "look": {
+        "color": "#2f4f4f",
+        "accent": "#d9d9d9",
+        "hat": false,
+        "height": 0.92,
+        "gender": "feminino"
+      },
+      "personality": "Shy and frightened. Honest about the crime, but hides her own wrongdoing.",
+      "relationship": "I worked at the hotel for three years. Vicente was harsh but paid on time.",
+      "alibi_claim": "I was cleaning second-floor rooms. I brought towels to the office at 23:40 and found the body.",
+      "alibi_truth": "She was cleaning second-floor rooms and found the body at 23:40.",
+      "knowledge": [
+        "At 23:15 I saw a man in a dark hat going up the service stairs. I did not see his face.",
+        "When I found the body, the ledger lay open on the desk with pages torn out.",
+        "There was a strange smell of almonds near the glass."
+      ],
+      "secrets": [
+        "I took a guest's brooch last week. I am afraid of being found out."
+      ],
+      "is_culprit": false,
+      "nationality": null,
+      "speaks_portuguese": true
+    }
+  ],
+  "officer_name": "Sergeant Moreira",
+  "prologue": [
+    {
+      "shot": "establishing",
+      "speaker": "narrador",
+      "text": "Rio de Janeiro, 1952. It had been raining for three days.",
+      "suspect_id": null
+    },
+    {
+      "shot": "crime",
+      "speaker": "narrador",
+      "text": "On the second floor of Hotel Aurora, someone slipped into the office without a sound...",
+      "suspect_id": null
+    },
+    {
+      "shot": "crime",
+      "speaker": "narrador",
+      "text": "At 23:30, Vicente Albuquerque poured the last whisky of his life.",
+      "suspect_id": null
+    },
+    {
+      "shot": "arrival",
+      "speaker": "narrador",
+      "text": "Ten past midnight. The police had already sealed the room when you arrived.",
+      "suspect_id": null
+    },
+    {
+      "shot": "officer",
+      "speaker": "policial",
+      "text": "Detective, finally. The dead man is Vicente Albuquerque, the hotel owner. Cyanide in his whisky.",
+      "suspect_id": null
+    },
+    {
+      "shot": "officer",
+      "speaker": "policial",
+      "text": "The maid found the body at 23:40. Nobody left because of the rain. I have separated three people.",
+      "suspect_id": null
+    },
+    {
+      "shot": "suspect",
+      "speaker": "policial",
+      "text": "Helena Duarte, the club singer. She says she was on stage all night.",
+      "suspect_id": "helena"
+    },
+    {
+      "shot": "suspect",
+      "speaker": "policial",
+      "text": "Otávio Reis, partner and accountant. He claims he never left the bar.",
+      "suspect_id": "otavio"
+    },
+    {
+      "shot": "suspect",
+      "speaker": "policial",
+      "text": "Rosa Lima, the maid. She found the body.",
+      "suspect_id": "rosa"
+    },
+    {
+      "shot": "officer",
+      "speaker": "policial",
+      "text": "One of them is lying, detective. The room is yours.",
+      "suspect_id": null
+    }
+  ],
+  "language": "en"
+}

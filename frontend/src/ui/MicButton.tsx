@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import { useEffect, useRef, useState, type PointerEvent } from 'react'
 import { Recorder, canRecord } from '../audio/recorder'
 
@@ -47,13 +48,13 @@ export function MicButton({ disabled, englishOnly, onStart, onTranscribe, onText
     btnRef.current?.style.setProperty('--level', '0')
     if (!audio || audio.size < 800) {
       setState('idle')
-      onError('Não ouvi nada. Segure o botão enquanto fala.')
+      onError(t("Não ouvi nada. Segure o botão enquanto fala."))
       return
     }
     console.info('[mic] pico', r.peak?.toFixed(3), 'fala', r.voicedSeconds?.toFixed(2), 's', audio.size, 'bytes')
     if (r.voicedSeconds !== null && r.voicedSeconds < MIN_VOICED_S) {
       setState('idle')
-      onError('O microfone não captou sua voz. Confira qual microfone o navegador está usando (ícone na barra de endereço).')
+      onError(t("O microfone não captou sua voz. Confira qual microfone o navegador está usando (ícone na barra de endereço)."))
       return
     }
     try {
@@ -61,7 +62,7 @@ export function MicButton({ disabled, englishOnly, onStart, onTranscribe, onText
       if (text) onText(text)
       onError(null)
     } catch (e) {
-      onError(e instanceof Error ? e.message : 'Não consegui entender o áudio.')
+      onError(e instanceof Error ? e.message : t("Não consegui entender o áudio."))
     } finally {
       setState('idle')
     }
@@ -80,7 +81,7 @@ export function MicButton({ disabled, englishOnly, onStart, onTranscribe, onText
       await r.start()
     } catch {
       setState('idle')
-      onError('Sem acesso ao microfone. Libere a permissão no navegador ou digite a pergunta.')
+      onError(t("Sem acesso ao microfone. Libere a permissão no navegador ou digite a pergunta."))
       return
     }
     rec.current = r
@@ -121,12 +122,12 @@ export function MicButton({ disabled, englishOnly, onStart, onTranscribe, onText
   const recording = state === 'recording' || state === 'starting'
   const label =
     state === 'transcribing'
-      ? 'Entendendo a pergunta…'
+      ? t("Entendendo a pergunta…")
       : recording
-        ? 'Gravando. Solte (ou toque) para parar.'
+        ? t("Gravando. Solte (ou toque) para parar.")
         : englishOnly
-          ? 'Segure para perguntar falando em inglês'
-          : 'Segure para perguntar falando em português'
+          ? t("Segure para perguntar falando em inglês")
+          : t("Segure para perguntar falando em português")
 
   return (
     <button

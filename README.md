@@ -153,7 +153,7 @@ python backend/scripts/evals.py --culpados 3   # culprits only, 3 runs each
 python backend/scripts/redteam.py              # 96 attacks, ~5 min
 ```
 
-67 tests, run by CI on every push, cover rate limits, answer caps, case validation, truth leakage, prompt isolation between suspects, question limits, streaming, model fallback on rate limits, voice-service failure, transcription input checks, the confession, refusal and truth-leak guards, stream sanitizing, the eval checks and the accusation flow.
+84 tests, run by CI on every push, cover rate limits, answer caps, case validation, truth leakage, prompt isolation between suspects, question limits, streaming, model fallback on rate limits, voice-service failure, transcription input checks, the confession, refusal and truth-leak guards, stream sanitizing, the eval checks, the accusation flow, English gameplay and the post-accusation diagnostic gate. Response providers are withheld during play and disclosed in the closed session's report.
 
 ## Deploy
 
@@ -173,6 +173,9 @@ Code under the [MIT License](LICENSE). Third-party assets keep their own license
 
 - Characters and animations: [Quaternius](https://quaternius.com) Universal Base Characters + Universal Animation Library (CC0). `frontend/scripts/build-assets.mjs` trims and compresses them from 188 MB to 1.5 MB.
 - Voices: [Kokoro-82M](https://huggingface.co/hexgrad/Kokoro-82M) (Apache 2.0) and Gemini TTS.
+- Intro illustrations (`frontend/public/intro/`): AI-generated with Gemini/Antigravity.
+
+The home screen has a PT/EN selector (browser language by default, saved locally). Hotel Aurora is fully playable in English; the other archive cases and generated cases remain Portuguese only. English intros use Kokoro or browser speech, never the Portuguese recordings. After the accusation, “How the AI worked” shows each suspect's prompt slice, response provider/model and latency, output-guard count, and links to the eval and red-team reports. Its API is blocked until that session is closed.
 
 ## Roadmap
 

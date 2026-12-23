@@ -1,3 +1,5 @@
+import { t } from '../i18n'
+import { getLocale } from '../i18n'
 import { useState, useRef, useEffect, type FormEvent, type KeyboardEvent } from 'react'
 import type { Emotion, PublicSuspect } from '../api'
 import { MicButton } from './MicButton'
@@ -39,11 +41,13 @@ export function ChatSheet({
 }: ChatSheetProps) {
   const [input, setInput] = useState('')
   const [micError, setMicError] = useState<string | null>(null)
-  const [speechLang, setSpeechLang] = useState<SpeechLang>('pt')
+  const [preferredSpeechLang, setSpeechLang] = useState<SpeechLang>('pt')
+  const sessionEnglish = getLocale() === 'en'
+  const speechLang = sessionEnglish ? 'en' : preferredSpeechLang
 
   // Ao trocar de suspeito, o microfone volta ao idioma esperado para ele.
   useEffect(() => {
-    if (suspect) setSpeechLang(defaultSpeechLang(suspect))
+    if (suspect) setSpeechLang(getLocale() === 'en' ? 'en' : defaultSpeechLang(suspect))
     setMicError(null)
   }, [suspect?.id]) // eslint-disable-line react-hooks/exhaustive-deps
   const logEndRef = useRef<HTMLDivElement>(null)
@@ -77,7 +81,7 @@ export function ChatSheet({
   }
 
   return (
-    <aside className="chat-sheet" aria-label={`Interrogatório de ${suspect.name}`}>
+    <aside className="chat-sheet" aria-label={`${t('Interrogatório de')} ${suspect.name}`}>
       <div className="chat-sheet-header">
         <div className="chat-suspect-meta">
           <div className="chat-suspect-title-row">
@@ -88,15 +92,15 @@ export function ChatSheet({
             <strong className="chat-suspect-name">{suspect.name}</strong>
             <span className="chat-suspect-role">{suspect.role}</span>
             <span className={`emotion-tag emotion-${currentEmotion}`}>
-              {currentEmotion}
+              {t(currentEmotion)}
             </span>
           </div>
           {suspect.nationality && (
             <p className={`chat-language-hint ${englishOnly ? 'english-only' : ''}`}>
               {FLAGS[suspect.nationality] ?? '🌍'}{' '}
               {englishOnly
-                ? 'Só fala inglês. Faça as perguntas em inglês.'
-                : `Estrangeiro (${suspect.nationality}): entende pouco português. Em inglês ele entende melhor.`}
+                ? t("Só fala inglês. Faça as perguntas em inglês.")
+                : `${t('Estrangeiro')} (${suspect.nationality}): ${t('entende pouco português. Em inglês ele entende melhor.')}`}
             </p>
           )}
           <p className="chat-suspect-desc">{suspect.description}</p>
@@ -106,7 +110,7 @@ export function ChatSheet({
       <div className="chat-messages" role="log" aria-live="polite">
         {messages.length === 0 && !loading && (
           <div className="chat-empty">
-            Digite ou segure o microfone para fazer sua pergunta a <strong>{suspect.name}</strong>.
+            {t("Digite ou segure o microfone para fazer sua pergunta a")} <strong>{suspect.name}</strong>.
           </div>
         )}
 
@@ -124,7 +128,7 @@ export function ChatSheet({
             >
               {msg.from === 'suspect' && msg.emotion && (
                 <span className={`emotion-tag emotion-${msg.emotion}`}>
-                  {msg.emotion}
+                  {t(msg.emotion)}
                 </span>
               )}
               <p className="bubble-text">{msg.text}</p>
@@ -132,9 +136,9 @@ export function ChatSheet({
           </div>
         ))}
 
-        {loading && (
+        {loading && !messages.some((msg) => msg.streaming) && (
           <div className="chat-bubble-row chat-row-suspect">
-            <div className="chat-bubble bubble-suspect bubble-typing" aria-label="Suspeito respondendo">
+            <div className="chat-bubble bubble-suspect bubble-typing" aria-label={t("Suspeito respondendo")}>
               <span className="typing-dots">...</span>
             </div>
           </div>
@@ -149,7 +153,7 @@ export function ChatSheet({
               onClick={onRetryLastQuestion}
               disabled={loading}
             >
-              Tentar de novo
+              {t("Tentar de novo")}
             </button>
           </div>
         )}
@@ -159,13 +163,13 @@ export function ChatSheet({
 
       {outOfQuestions ? (
         <div className="chat-exhausted-bar">
-          <span>Sem perguntas restantes. Hora de apontar o culpado!</span>
+          <span>{t("Sem perguntas restantes. Hora de apontar o culpado!")}</span>
           <button
             type="button"
             className="btn btn-danger btn-small"
             onClick={onOpenAccuse}
           >
-            Acusar agora
+            {t("Acusar agora")}
           </button>
         </div>
       ) : (
@@ -174,7 +178,7 @@ export function ChatSheet({
             <input
               type="text"
               className="chat-input"
-              placeholder={englishOnly ? `Ask ${suspect.name} in English...` : `Perguntar a ${suspect.name}...`}
+              placeholder={englishOnly || getLocale() === 'en' ? `Ask ${suspect.name} in English...` : `Perguntar a ${suspect.name}...`}
               value={input}
               onChange={(e) => setInput(e.target.value)}
               onKeyDown={handleKeyDown}
@@ -185,9 +189,9 @@ export function ChatSheet({
               type="button"
               className="btn chat-lang-btn"
               onClick={() => setSpeechLang((l) => (l === 'pt' ? 'en' : 'pt'))}
-              title="Idioma em que você vai falar no microfone (toque para trocar)"
-              aria-label={`Microfone em ${speechLang === 'pt' ? 'português' : 'inglês'}. Toque para trocar.`}
-              disabled={loading || outOfQuestions}
+              title={sessionEnglish ? `${t('Microfone em')} ${t('inglês')}` : t("Idioma em que você vai falar no microfone (toque para trocar)")}
+              aria-label={`${t('Microfone em')} ${speechLang === 'pt' ? t('português') : t('inglês')}.${sessionEnglish ? '' : ` ${t('Toque para trocar.')}`}`}
+              disabled={sessionEnglish || loading || outOfQuestions}
             >
               {speechLang === 'pt' ? 'PT' : 'EN'}
             </button>
@@ -204,7 +208,7 @@ export function ChatSheet({
               className="btn btn-primary chat-send-btn"
               disabled={!canSend}
             >
-              Enviar
+              {t("Enviar")}
             </button>
           </form>
           {micError && (

@@ -1,6 +1,9 @@
+import { t } from '../i18n'
 import type { AccuseResponse } from '../api'
+import { AIReportPanel } from './AIReportPanel'
 
 interface VerdictScreenProps {
+  caseId: string
   verdict: AccuseResponse
   loading: boolean
   error: string | null
@@ -8,6 +11,7 @@ interface VerdictScreenProps {
 }
 
 export function VerdictScreen({
+  caseId,
   verdict,
   loading,
   error,
@@ -21,7 +25,7 @@ export function VerdictScreen({
             verdict.correct ? 'stamp-success' : 'stamp-fail'
           }`}
         >
-          {verdict.correct ? 'CASO SOLUCIONADO' : 'DEDUÇÃO EQUIVOCADA'}
+          {verdict.correct ? t("CASO SOLUCIONADO") : t("DEDUÇÃO EQUIVOCADA")}
         </span>
 
         <h1
@@ -30,19 +34,20 @@ export function VerdictScreen({
           }`}
         >
           {verdict.correct
-            ? 'Você encontrou o verdadeiro culpado!'
-            : 'O verdadeiro culpado escapou na chuva...'}
+            ? t("Você encontrou o verdadeiro culpado!")
+            : t("O verdadeiro culpado escapou na chuva...")}
         </h1>
 
         <div className="verdict-culprit-box">
-          <span className="verdict-label">CULPADO DO CASO</span>
+          <span className="verdict-label">{t("CULPADO DO CASO")}</span>
           <strong className="verdict-culprit-name">{verdict.culprit_name}</strong>
         </div>
 
         <div className="verdict-explanation">
-          <span className="verdict-label">RELATÓRIO DE CONCLUSÃO</span>
+          <span className="verdict-label">{t("RELATÓRIO DE CONCLUSÃO")}</span>
           <p>{verdict.explanation}</p>
         </div>
+        <AIReportPanel key={caseId} caseId={caseId} />
 
         {error && (
           <div className="error-banner" role="alert">
@@ -53,7 +58,7 @@ export function VerdictScreen({
               onClick={onNewCase}
               disabled={loading}
             >
-              Tentar de novo
+              {t("Tentar de novo")}
             </button>
           </div>
         )}
@@ -64,7 +69,7 @@ export function VerdictScreen({
           onClick={onNewCase}
           disabled={loading}
         >
-          {loading ? 'Abrindo novo caso...' : 'Novo caso'}
+          {loading ? t("Abrindo novo caso...") : t("Novo caso")}
         </button>
       </div>
     </div>

@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import type { Emotion, PublicSuspect } from '../api'
 import { foreignBadge } from './language'
 
@@ -15,7 +16,7 @@ export function SuspectTabs({
   onSelect,
 }: SuspectTabsProps) {
   return (
-    <nav className="suspect-tabs" aria-label="Suspeitos">
+    <nav className="suspect-tabs" aria-label={t("Suspeitos")}>
       {suspects.map((suspect) => {
         const isSelected = suspect.id === selectedId
         const emotion = emotions[suspect.id] ?? 'calmo'
@@ -36,7 +37,7 @@ export function SuspectTabs({
               <span className="suspect-tab-name">{suspect.name}</span>
               {foreignBadge(suspect) && <span className="foreign-badge">{foreignBadge(suspect)}</span>}
               <span className="suspect-tab-role">
-                {suspect.role} • {emotion}
+                {suspect.role} • {t(emotion)}
               </span>
             </span>
           </button>

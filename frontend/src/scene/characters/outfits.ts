@@ -6,8 +6,6 @@ export const OUTFITS = {
   helena: { body: 'female', jacket: '#6e1630', pants: '#4a0f22', accent: '#e0b04a', shoes: '#1a0a0f', hair: 'long', hairColor: '#2a1a12', headwear: 'none', skinTint: '#f2dccb' },
   otavio: { body: 'male', jacket: '#3b4252', pants: '#2b303b', accent: '#c9a227', hair: 'simpleparted', hairColor: '#3a2e24', headwear: 'fedora', headwearColor: '#1e2128', skinTint: '#f0d6c0' },
   rosa: { body: 'female', jacket: '#2f4f4f', pants: '#1f3535', accent: '#e8e8e8', front: 'apron', shirt: '#e9e6df', hair: 'buns', hairColor: '#120c0a', headwear: 'none', skinTint: '#c99a78' },
-  officer: { body: 'male', jacket: '#1b2a44', pants: '#16213a', accent: '#10151f', front: 'none', hair: 'buzzed', hairColor: '#1a1410', beard: true, headwear: 'cap', headwearColor: '#14203a', skinTint: '#b98a6a' },
-  silhouette: { body: 'male', jacket: '#000', pants: '#000', accent: '#000', hair: 'none', hairColor: '#000', headwear: 'fedora', silhouette: true },
 } satisfies Record<string, Outfit>
 
 /**

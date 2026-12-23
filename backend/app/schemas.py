@@ -60,6 +60,7 @@ class Victim(BaseModel):
 
 
 class CaseTruth(BaseModel):
+    language: Literal["pt", "en"] = "pt"
     title: str
     setting: str
     intro: str
@@ -110,6 +111,29 @@ class CaseTruth(BaseModel):
 
 # ---- API pública ----
 
+class NewCaseRequest(BaseModel):
+    library_id: str | None = None
+    language: Literal["pt", "en"] = "pt"
+
+
+class AIResponseMetric(BaseModel):
+    suspect_id: str
+    provider: str
+    model: str | None
+    latency_ms: float
+
+
+class AIPromptSlice(BaseModel):
+    suspect_id: str
+    name: str
+    prompt: str
+
+
+class AIReport(BaseModel):
+    suspects: list[AIPromptSlice]
+    responses: list[AIResponseMetric]
+    guard_count: int
+
 
 class PublicSuspect(BaseModel):
     id: str
@@ -122,6 +146,8 @@ class PublicSuspect(BaseModel):
 
 
 class PublicCase(BaseModel):
+    language: Literal["pt", "en"] = "pt"
+    library_id: str | None = None
     case_id: str
     officer_name: str
     prologue: list[PrologueLine]
@@ -143,7 +169,7 @@ class InterrogateResponse(BaseModel):
     answer: str
     emotion: Emotion
     questions_left: int
-    provider: str
+    provider: str  # "withheld" durante o jogo; provedor real só no AIReport pós-acusação
     audio_url: str | None = None  # 1ª frase falada (compatibilidade)
     audio_urls: list[str] = Field(default_factory=list)  # fala frase por frase (Kokoro)
 

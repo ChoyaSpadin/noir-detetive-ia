@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import { SoundControl } from './SoundControl'
 interface HUDProps {
   title: string
@@ -27,7 +28,7 @@ export function HUD({
             className={`hud-counter ${isLow ? 'hud-counter-low' : ''}`}
             aria-live="polite"
           >
-            Perguntas: {questionsLeft}/{maxQuestions}
+            {t("Perguntas:")} {questionsLeft}/{maxQuestions}
           </span>
           {onReplayIntro && (
             <button
@@ -35,7 +36,7 @@ export function HUD({
               className="hud-replay-btn"
               onClick={onReplayIntro}
             >
-              Rever intro
+              {t("Rever intro")}
             </button>
           )}
           <SoundControl />
@@ -47,7 +48,7 @@ export function HUD({
         className="btn btn-danger hud-accuse-btn"
         onClick={onAccuseClick}
       >
-        Acusar
+        {t("Acusar")}
       </button>
     </header>
   )

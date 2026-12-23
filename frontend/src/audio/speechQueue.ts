@@ -134,14 +134,16 @@ export class SpeechQueue {
     const go = () => {
       if (done) return
       done = true
+      el.onplaying = el.onended = el.onerror = null
       this.current = null
       this.next()
     }
     this.current = el
     el.volume = getVolume()
     el.onplaying = () => {
-      if (started) return
+      if (started || done || this.stopped) return
       started = true
+      lastTime = el.currentTime
       if (!this.spoke) {
         this.spoke = true
         this.cb.onSpeakStart()
@@ -149,22 +151,40 @@ export class SpeechQueue {
       const dur = Number.isFinite(el.duration) && el.duration > 0 ? el.duration : readSeconds
       this.reveal(item.text, dur * 0.95)
     }
-    el.onended = () => {
+    const complete = () => {
+      if (done || this.stopped) return
       // garante o trecho inteiro na tela antes do próximo
       this.clearTimers()
       this.shown = this.shown.endsWith(item.text) ? this.shown : (this.shown ? `${this.shown} ` : '') + item.text
       this.cb.onText(this.shown)
       go()
     }
+    el.onended = complete
     const fail = () => {
-      if (started || done) return
-      done = true
+      if (done || this.stopped) return
       el.pause()
+      this.clearTimers()
+      if (started) {
+        complete()
+        return
+      }
+      done = true
+      el.onplaying = el.onended = el.onerror = null
       this.current = null
       this.reveal(item.text, readSeconds, () => this.next())
     }
+    let lastTime = 0
+    const watchdog = () => {
+      if (done || this.stopped) return
+      if (!started || el.currentTime <= lastTime) {
+        fail()
+        return
+      }
+      lastTime = el.currentTime
+      this.later(watchdog, AUDIO_WAIT_MS)
+    }
     el.onerror = fail
-    this.later(fail, AUDIO_WAIT_MS)
+    this.later(watchdog, AUDIO_WAIT_MS)
     void el.play().catch(fail)
   }
 }

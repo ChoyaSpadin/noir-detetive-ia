@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import { useState, useEffect, useRef, useCallback, type MouseEvent } from 'react'
 import type { PrologueLine, PublicSuspect } from '../api'
 import { SoundControl } from './SoundControl'
@@ -182,14 +183,14 @@ export function CutsceneOverlay({
       : null
 
   const speakerLabel =
-    currentLine.speaker === 'policial' ? officerName : 'Narrador'
+    currentLine.speaker === 'policial' ? officerName : t("Narrador")
 
   return (
     <div
       className={`cutscene-overlay ${isExiting ? 'cutscene-exiting' : ''}`}
       onClick={handleOverlayClick}
       role="region"
-      aria-label="Introdução cinematográfica do caso"
+      aria-label={t("Introdução cinematográfica do caso")}
     >
       {/* Barra preta superior (letterbox) */}
       <div className="cutscene-letterbox cutscene-letterbox-top">
@@ -200,7 +201,7 @@ export function CutsceneOverlay({
             className="btn btn-secondary cutscene-control-btn cutscene-skip-btn"
             onClick={handleSkipClick}
           >
-            Pular intro ›
+            {t("Pular intro ›")}
           </button>
         </div>
       </div>
@@ -226,7 +227,7 @@ export function CutsceneOverlay({
             style={{ backgroundColor: activeSuspect.look.accent }}
           />
           <div className="cutscene-suspect-info">
-            <span className="cutscene-suspect-badge">SUSPEITO</span>
+            <span className="cutscene-suspect-badge">{t("SUSPEITO")}</span>
             <strong className="cutscene-suspect-name">
               {activeSuspect.name}
             </strong>
@@ -250,7 +251,7 @@ export function CutsceneOverlay({
               {speakerLabel}
             </span>
             <span className="cutscene-step-hint">
-              {isTyping ? 'Toque para completar' : 'Toque para avançar ›'}
+              {isTyping ? t("Toque para completar") : t("Toque para avançar ›")}
             </span>
           </div>
           <p className="cutscene-subtitle-text">

@@ -1,3 +1,4 @@
+import { t } from '../i18n'
 import { useEffect, useState, type MouseEvent, type PointerEvent } from 'react'
 import { getVolume, getVolumeSetting, onSoundChange, setMuted, setVolume, startAmbience } from '../audio/ambience'
 
@@ -42,8 +43,8 @@ export function SoundControl({ variant = 'inline' }: SoundControlProps) {
         type="button"
         className="sound-control-btn"
         onClick={toggle}
-        aria-label={audible ? 'Silenciar som' : 'Ativar som'}
-        title={audible ? 'Silenciar som' : 'Ativar som'}
+        aria-label={audible ? t("Silenciar som") : t("Ativar som")}
+        title={audible ? t("Silenciar som") : t("Ativar som")}
       >
         {icon}
       </button>
@@ -60,7 +61,7 @@ export function SoundControl({ variant = 'inline' }: SoundControlProps) {
           if (v === 0) setMuted(true)
           else startAmbience()
         }}
-        aria-label="Volume"
+        aria-label={t("Volume")}
         style={{ ['--fill' as string]: `${Math.round(shown * 100)}%` }}
       />
     </div>

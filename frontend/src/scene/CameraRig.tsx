@@ -25,7 +25,7 @@ export function CameraRig({ suspects, selectedId }: CameraRigProps) {
     const isWideDesktop = width > 900
 
     const cam = state.camera as THREE.PerspectiveCamera
-    const desiredFov = isPortrait ? 56 : 44
+    const desiredFov = isPortrait ? 40 : 36
     if (Math.abs(cam.fov - desiredFov) > 0.05) {
       cam.fov = THREE.MathUtils.damp(cam.fov, desiredFov, 5, dt)
       cam.updateProjectionMatrix()
@@ -49,16 +49,15 @@ export function CameraRig({ suspects, selectedId }: CameraRigProps) {
       const gentleDriftX = Math.sin(t * 0.55) * 0.035
       const gentleDriftY = Math.cos(t * 0.45) * 0.02
 
-      if (isPortrait) {
-        // Portrait mobile: frame selected suspect in the upper half (above bottom sheet)
-        targetPos.set(sx * 0.72 + gentleDriftX, 1.38 + gentleDriftY, 1.88)
-        targetLookAt.set(sx, 0.96, -0.85)
-      } else {
-        // Landscape / Desktop: shift lookAt slightly right on >900px so suspect sits left of side panel
-        const panelOffset = isWideDesktop ? 0.42 : 0
-        targetPos.set(sx * 0.6 + panelOffset * 0.5 + gentleDriftX, 1.5 + gentleDriftY, 2.15)
-        targetLookAt.set(sx + panelOffset, 1.08, -0.85)
-      }
+      const scale = 0.97 + ((suspects[selectedIndex].look.height || 1) - 1) * 0.5
+      const chestY = 1.23 * scale
+      // Frame a ~1 m vertical bust. Shift its projection into the left 60% on desktop.
+      const distance = isPortrait ? 1.45 : 1.52
+      const panelOffset = isWideDesktop && !isPortrait
+        ? distance * Math.tan(THREE.MathUtils.degToRad(desiredFov / 2)) * aspect * 0.4
+        : 0
+      targetPos.set(sx + panelOffset + gentleDriftX, chestY + 0.06 + gentleDriftY, -0.65 + distance)
+      targetLookAt.set(sx + panelOffset, chestY, -0.65)
     }
 
     cam.position.x = THREE.MathUtils.damp(cam.position.x, targetPos.x, 3.8, dt)

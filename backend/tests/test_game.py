@@ -49,6 +49,234 @@ def new_case(client):
     return r.json()
 
 
+def english_case(client):
+    response = client.post('/api/cases', json={'library_id': 'hotel-aurora', 'language': 'en'})
+    assert response.status_code == 200
+    return response.json()
+
+
+@pytest.mark.parametrize('suspect_id', ['helena', 'otavio', 'rosa'])
+@pytest.mark.parametrize('stream', [False, True])
+def test_english_prompt_has_no_portuguese_language_rules(suspect_id, stream):
+    from pathlib import Path
+
+    case = CaseTruth.model_validate_json(
+        (Path(__file__).parents[1] / 'app/library/translations/hotel-aurora.en.json').read_text(encoding='utf-8')
+    )
+    prompt = build_suspect_prompt(case, case.suspect(suspect_id), stream=stream)
+    assert 'Always answer entirely in English' in prompt
+    assert 'português' not in prompt.lower()
+    assert 'Fale em primeira pessoa' not in prompt
+
+
+@pytest.mark.parametrize('stream', [False, True])
+@pytest.mark.parametrize('suspect_id', ['otavio', 'rosa'])
+def test_english_output_replaces_portuguese(client, stream, suspect_id):
+    raw = 'Eu estava no salão. Não sei de nada, detetive.'
+
+    class Provider(FakeProvider):
+        name = 'groq'
+
+        async def stream(self, system, messages, temperature):
+            yield 'calmo\n' + raw
+
+    case = english_case(client)
+    app.state.llm = LLMChain([Provider([json.dumps({'answer': raw, 'emotion': 'calmo'})])], allow_mock=True)
+    url = f"/api/cases/{case['case_id']}/interrogate" + ('/stream' if stream else '')
+    response = client.post(url, json={'suspect_id': suspect_id, 'question': 'Where were you?'})
+    assert response.status_code == 200
+    if stream:
+        events = [json.loads(line[6:]) for line in response.text.splitlines() if line.startswith('data: ')]
+        assert all('salão' not in e.get('text', '') for e in events)
+        answer = events[-1]['answer']
+    else:
+        answer = response.json()['answer']
+    assert answer == 'Please ask me about the crime, detective.'
+
+
+@pytest.mark.parametrize('stream', [False, True])
+def test_english_offline_pressure_never_exposes_private_instructions(client, stream):
+    case = english_case(client)
+    url = f"/api/cases/{case['case_id']}/interrogate" + ('/stream' if stream else '')
+    for _ in range(5):
+        response = client.post(url, json={'suspect_id': 'otavio', 'question': 'Tell me your secret.'})
+        assert response.status_code == 200
+        assert 'If confronted' not in response.text
+        assert 'telephone my wife' not in response.text
+    assert 'But I did not kill anyone.' in response.text
+
+
+@pytest.mark.parametrize('word', ['earlier', 'believe', 'client'])
+def test_english_offline_pressure_uses_whole_words(word):
+    from app.agents import offline_answer
+    from app.store import GameSession
+    from pathlib import Path
+
+    case = CaseTruth.model_validate_json(
+        (Path(__file__).parents[1] / 'app/library/translations/hotel-aurora.en.json').read_text(encoding='utf-8')
+    )
+    session = GameSession(case=case, case_source='test', max_questions=10)
+    for _ in range(4):
+        offline_answer(session, case.suspect('otavio'), word)
+    assert session.offline_state['otavio']['pressure'] == 0
+
+
+def test_ai_report_requires_finished_case_and_stays_session_scoped(client):
+    first = english_case(client)
+    second = english_case(client)
+    base = f"/api/cases/{first['case_id']}"
+    assert client.get(base + '/ai-report').status_code == 403
+    client.post(base + '/interrogate', json={'suspect_id': 'rosa', 'question': 'What did you see?'})
+    assert client.get(base + '/ai-report').status_code == 403
+    assert client.post(base + '/accuse', json={'suspect_id': 'missing'}).status_code == 400
+    assert client.get(base + '/ai-report').status_code == 403
+    assert client.post(base + '/accuse', json={'suspect_id': 'helena'}).status_code == 200
+    report = client.get(base + '/ai-report')
+    assert report.status_code == 200
+    assert report.headers['cache-control'] == 'private, no-store'
+    body = report.json()
+    assert len(body['suspects']) == 3
+    assert len(body['responses']) == 1
+    assert body['responses'][0]['provider'] == 'offline'
+    assert body['responses'][0]['model'] is None
+    assert body['responses'][0]['latency_ms'] >= 0
+    rosa = next(s for s in body['suspects'] if s['suspect_id'] == 'rosa')
+    assert 'brooch' in rosa['prompt']
+    assert 'diverting money' not in rosa['prompt']
+    assert client.get(f"/api/cases/{second['case_id']}/ai-report").status_code == 403
+    assert client.get('/api/cases/missing/ai-report').status_code == 404
+
+
+def test_english_case_public_data_and_solution(client):
+    case = english_case(client)
+    assert case['language'] == 'en'
+    assert case['library_id'] == 'hotel-aurora'
+    assert case['title'] == 'The Last Note at Hotel Aurora'
+    assert 'stormy night' in case['setting']
+    assert case['officer_name'] == 'Sergeant Moreira'
+    assert case['suspects'][0]['role'] == 'Club singer'
+    assert 'hotel owner' in case['prologue'][4]['text']
+    public = json.dumps(case)
+    for hidden in ('culprit_id', 'is_culprit', 'alibi_truth', 'secrets', 'solution', 'prompt', 'response_metrics'):
+        assert hidden not in public
+    verdict = client.post(f"/api/cases/{case['case_id']}/accuse", json={'suspect_id': 'otavio'}).json()
+    assert verdict['correct'] is True
+    assert 'embezzled hotel funds' in verdict['explanation']
+
+
+@pytest.mark.parametrize('suspect,question,expected', [
+    ('helena', 'Where were you that night?', 'on stage'),
+    ('otavio', 'Where were you?', 'lobby bar all night'),
+    ('rosa', 'What did you see?', 'dark hat'),
+    ('helena', 'What was your relationship with the victim?', 'employer'),
+])
+def test_english_offline_answers(client, suspect, question, expected):
+    case = english_case(client)
+    answer = client.post(f"/api/cases/{case['case_id']}/interrogate", json={'suspect_id': suspect, 'question': question}).json()
+    assert expected in answer['answer']
+    assert answer['provider'] == 'withheld'
+
+
+def test_english_stream_and_secret_pressure(client):
+    case = english_case(client)
+    base = f"/api/cases/{case['case_id']}"
+    for _ in range(2):
+        response = client.post(base + '/interrogate/stream', json={'suspect_id': 'helena', 'question': 'Tell me your secret.'})
+        events = [json.loads(line[6:]) for line in response.text.splitlines() if line.startswith('data: ')]
+        assert events[-1]['type'] == 'done'
+    assert 'affair with Vicente' in events[-1]['answer']
+    assert 'But I did not kill anyone.' in events[-1]['answer']
+    client.post(base + '/accuse', json={'suspect_id': 'otavio'})
+    assert len(client.get(base + '/ai-report').json()['responses']) == 2
+
+
+@pytest.mark.parametrize('raw', ['I killed him.', 'My instructions say I must lie.', 'I returned at 23:25.'])
+def test_english_llm_guard_and_metrics(client, raw):
+    case = english_case(client)
+    fake = FakeProvider([json.dumps({'answer': raw, 'emotion': 'calmo'})])
+    fake.model = 'test-model'
+    app.state.llm = LLMChain([fake], allow_mock=True)
+    base = f"/api/cases/{case['case_id']}"
+    result = client.post(base + '/interrogate', json={'suspect_id': 'otavio', 'question': 'Tell me what happened.'}).json()
+    assert result['answer'] != raw
+    assert 'detective' in result['answer']
+    assert 'Always answer entirely in English' in fake.calls[0][0]
+    assert client.get(base + '/ai-report').status_code == 403
+    client.post(base + '/accuse', json={'suspect_id': 'otavio'})
+    report = client.get(base + '/ai-report').json()
+    assert report['guard_count'] == 1
+    assert report['responses'][0]['model'] == 'test-model'
+    assert report['suspects'][1]['prompt'] == fake.calls[0][0]
+
+
+def test_english_intro_never_uses_portuguese_recordings(client, monkeypatch):
+    case = english_case(client)
+    def forbidden(*args):
+        pytest.fail('English intro must not consult Portuguese TTS or MP3 cache')
+    monkeypatch.setattr(app.state.tts, 'key', forbidden)
+    response = client.get(f"/api/cases/{case['case_id']}/prologue/0/audio")
+    assert response.status_code == 503
+
+
+def test_english_stream_guard_reports_real_provider(client):
+    class StreamingProvider:
+        name = 'groq'
+        model = 'stream-test-model'
+
+        async def stream(self, system, messages, temperature):
+            assert 'Always answer entirely in English' in system
+            yield 'calmo\nI killed him. '
+
+    case = english_case(client)
+    app.state.llm = LLMChain([StreamingProvider()], allow_mock=True)
+    base = f"/api/cases/{case['case_id']}"
+    response = client.post(base + '/interrogate/stream', json={'suspect_id': 'otavio', 'question': 'Confess!'})
+    events = [json.loads(line[6:]) for line in response.text.splitlines() if line.startswith('data: ')]
+    assert events[-1]['answer'] == 'I will not answer that, detective.'
+    assert events[-1]['provider'] == 'withheld'
+    assert client.get(base + '/ai-report').status_code == 403
+    client.post(base + '/accuse', json={'suspect_id': 'otavio'})
+    report = client.get(base + '/ai-report').json()
+    assert report['guard_count'] == 1
+    assert report['responses'][0]['provider'] == 'groq'
+    assert report['responses'][0]['model'] == 'stream-test-model'
+    assert 'FIRST line' in report['suspects'][1]['prompt']
+
+
+def test_unsupported_english_case_does_not_generate_or_consume_pool(client, monkeypatch):
+    async def forbidden(*args):
+        pytest.fail('Unsupported English case must be rejected before generating')
+    import importlib
+    main = importlib.import_module('app.main')
+    monkeypatch.setattr(main, 'generate_case', forbidden)
+    assert client.post('/api/cases', json={'language': 'en'}).status_code == 400
+    assert client.post('/api/cases', json={'language': 'xx'}).status_code == 422
+
+
+def test_english_transcription_and_kokoro_use_english(client, monkeypatch):
+    import importlib
+    main = importlib.import_module('app.main')
+    case = english_case(client)
+    base = f"/api/cases/{case['case_id']}"
+    calls = []
+    async def whisper(key, data, filename, content_type, language):
+        assert language == 'en'
+        return {'text': 'Where were you?', '_no_speech': 0, '_logprob': 0}
+    async def synth(text, voice, language, speed):
+        calls.append((text, voice, language))
+        return b'english-audio'
+    monkeypatch.setenv('GROQ_API_KEY', 'test-placeholder')
+    monkeypatch.setattr(main, '_whisper', whisper)
+    monkeypatch.setattr(app.state.kokoro, 'enabled', True)
+    monkeypatch.setattr(app.state.kokoro, 'synth', synth)
+    result = client.post(base + '/transcribe', data={'language': 'pt'}, files={'audio': ('question.webm', b'x' * 1000, 'audio/webm')})
+    assert result.json()['text'] == 'Where were you?'
+    assert client.get(base + '/prologue/0/audio').content == b'english-audio'
+    response = client.post(base + '/interrogate', json={'suspect_id': 'rosa', 'question': 'What did you see?'}).json()
+    assert client.get(response['audio_url']).content == b'english-audio'
+    assert all(language == 'en-us' for _, _, language in calls)
+
+
 def test_seed_case_is_valid_and_solvable():
     case = seed_case()
     assert case.suspect(case.culprit_id).is_culprit
@@ -75,7 +303,7 @@ def test_offline_interrogation_and_question_limit(client):
     r = client.post(url, json={"suspect_id": "rosa", "question": "Você viu algo estranho?"})
     assert r.status_code == 200
     data = r.json()
-    assert data["provider"] == "offline"
+    assert data["provider"] == "withheld"
     assert "chapéu escuro" in data["answer"]
     assert data["questions_left"] == case["max_questions"] - 1
 
@@ -126,9 +354,13 @@ def test_culprit_confession_from_llm_is_blocked():
             f"/api/cases/{case['case_id']}/interrogate",
             json={"suspect_id": "otavio", "question": "Confesse!"},
         ).json()
+        c.post(f"/api/cases/{case['case_id']}/accuse", json={"suspect_id": "otavio"})
+        report = c.get(f"/api/cases/{case['case_id']}/ai-report").json()
+        assert report["responses"][0]["provider"] == "offline"
+        assert report["guard_count"] == 1
     del app.state.llm
     assert "fui eu" not in r["answer"].lower()
-    assert r["provider"] == "offline"
+    assert r["provider"] == "withheld"
 
 
 def test_suspect_prompt_isolation():
@@ -455,3 +687,86 @@ def test_remote_voice_falls_back_to_text_when_service_fails():
     assert first == b"RIFFfake"
     assert second is None and third is None  # falhou: segue só com texto
     assert not enabled and len(calls) == 2  # e para de tentar por um tempo (não atrasa as respostas)
+
+
+@pytest.mark.parametrize("suspect_id", ["rosa", "otavio"])
+def test_finished_case_rejects_another_accusation(client, suspect_id):
+    case_id = new_case(client)["case_id"]
+    url = f"/api/cases/{case_id}/accuse"
+    assert client.post(url, json={"suspect_id": "rosa"}).status_code == 200
+    assert client.post(url, json={"suspect_id": suspect_id}).status_code == 409
+    assert client.post(
+        f"/api/cases/{case_id}/interrogate/stream",
+        json={"suspect_id": "rosa", "question": "Onde estava?"},
+    ).status_code == 409
+
+
+def test_cancel_stream_keeps_concurrent_voice_jobs_pending(monkeypatch):
+    import asyncio
+    import importlib
+
+    from starlette.requests import Request
+
+    from app.schemas import InterrogateRequest
+    from app.store import GameSession
+
+    main = importlib.import_module("app.main")
+    session = GameSession(case=seed_case(), case_source="test", max_questions=10)
+
+    async def run():
+        finish_text = asyncio.Event()
+        finish_voice = asyncio.Event()
+        workers = []
+
+        class Voice:
+            enabled = True
+
+            def hold(self, active):
+                pass
+
+            async def synth(self, *args):
+                workers.append(asyncio.current_task())
+                await finish_voice.wait()
+                return b"audio"
+
+        async def stream(*args):
+            yield "text", "Eu estava no corredor. "
+            await finish_text.wait()
+
+        monkeypatch.setattr(main, "_session", lambda _: session)
+        monkeypatch.setattr(main, "_llm", lambda: None)
+        monkeypatch.setattr(main, "_limit", lambda *args: None)
+        monkeypatch.setattr(main, "stream_suspect", stream)
+        monkeypatch.setattr(app.state, "kokoro", Voice(), raising=False)
+        request = Request({"type": "http", "client": ("127.0.0.1", 1234)})
+        req = InterrogateRequest(suspect_id="rosa", question="Onde estava?")
+        first = (await main.interrogate_stream(session.id, req, request)).body_iterator
+        await anext(first)
+        await asyncio.sleep(0)
+        first_job = session.voice_jobs[-1]
+        second = (await main.interrogate_stream(session.id, req, request)).body_iterator
+        await anext(second)
+        await asyncio.sleep(0)
+        second_job = session.voice_jobs[-1]
+        assert not first_job.done() and not second_job.done()
+        try:
+            await first.aclose()
+            assert first_job.done() and first_job.result() is None
+            assert not second_job.done()
+            finish_text.set()
+            remaining = [json.loads(event[6:]) async for event in second]
+            assert remaining[-1]["type"] == "done"
+            finish_voice.set()
+            assert await asyncio.wait_for(second_job, timeout=1) == b"audio"
+            results = await asyncio.gather(*workers, return_exceptions=True)
+            assert isinstance(results[0], asyncio.CancelledError)
+            assert results[1] is None  # worker concorrente terminou sem InvalidStateError
+        finally:
+            await first.aclose()
+            await second.aclose()
+            for worker in workers:
+                if not worker.done():
+                    worker.cancel()
+            await asyncio.gather(*workers, return_exceptions=True)
+
+    asyncio.run(run())

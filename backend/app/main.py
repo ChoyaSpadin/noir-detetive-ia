@@ -16,6 +16,7 @@ from fastapi.middleware.cors import CORSMiddleware
 
 from .agents import (
     ask_suspect,
+    build_suspect_prompt,
     detective_words,
     guard_answer,
     speech_language,
@@ -23,10 +24,11 @@ from .agents import (
 )
 from .cases import default_prologue, generate_case
 from .llm import LLMChain, build_chain_from_env
-from pydantic import BaseModel
 
 from .schemas import (
     AccuseRequest,
+    NewCaseRequest,
+    AIReport,
     CaseTruth,
     AccuseResponse,
     InterrogateRequest,
@@ -172,6 +174,8 @@ def to_public(s: GameSession) -> PublicCase:
     c = s.case
     return PublicCase(
         case_id=s.id,
+        language=c.language,
+        library_id=s.library_id,
         officer_name=c.officer_name,
         prologue=c.prologue or default_prologue(c),
         title=c.title,
@@ -204,12 +208,12 @@ def load_library() -> dict[str, CaseTruth]:
     return cases
 
 
-class NewCaseRequest(BaseModel):
-    library_id: str | None = None  # caso pronto do arquivo; sem isso, a IA cria um inédito
-
-
 @app.post("/api/cases", response_model=PublicCase)
 async def new_case(request: Request, req: NewCaseRequest | None = None) -> PublicCase:
+    language = req.language if req else "pt"
+    library_id = req.library_id if req else None
+    if language == "en" and library_id != "hotel-aurora":
+        raise HTTPException(400, "This case is available in Portuguese only.")
     library: dict[str, CaseTruth] = app.state.library
     if req and req.library_id:
         if req.library_id not in library:
@@ -220,11 +224,15 @@ async def new_case(request: Request, req: NewCaseRequest | None = None) -> Publi
         _limit("case_ai", request)
         ready = app.state.pool.take()
         case, source = ready if ready else await generate_case(_llm())
-    session = GameSession(case=case, case_source=source, max_questions=MAX_QUESTIONS)
+    if language == "en":
+        case = CaseTruth.model_validate_json((LIBRARY_DIR / "translations" / "hotel-aurora.en.json").read_text(encoding="utf-8"))
+        case.language = "en"
+    session = GameSession(case=case, case_source=source, max_questions=MAX_QUESTIONS, library_id=library_id)
     _store().add(session)
     public = to_public(session)
     # Já começa a gerar as vozes da intro enquanto o jogador vê o caso abrir.
-    app.state.tts.prefetch_intro([(line.text, line.speaker) for line in public.prologue])
+    if case.language == "pt":
+        app.state.tts.prefetch_intro([(line.text, line.speaker) for line in public.prologue])
     return public
 
 
@@ -234,6 +242,11 @@ async def prologue_audio(case_id: str, line: int) -> Response:
     lines = to_public(s).prologue
     if not 0 <= line < len(lines):
         raise HTTPException(404, "Fala inexistente.")
+    if s.case.language == "en":
+        audio = await app.state.kokoro.synth(lines[line].text, "am_michael", "en-us", 1.0) if app.state.kokoro.enabled else None
+        if not audio:
+            raise HTTPException(503, "English voice unavailable. Use browser speech.")
+        return Response(audio, media_type="audio/wav")
     tts = app.state.tts
     text, speaker = lines[line].text, lines[line].speaker
     mp3 = LIBRARY_DIR / "audio" / f"{tts.key(text, speaker)}.mp3"  # intro já narrada (biblioteca)
@@ -262,11 +275,13 @@ async def interrogate(case_id: str, req: InterrogateRequest, request: Request) -
     app.state.last_activity = time.time()
     s.questions_used += 1  # reserva já: duas perguntas ao mesmo tempo não passam do limite
     release_old_voice(s)
+    started = time.perf_counter()
     try:
         answer, emotion, provider = await ask_suspect(_llm(), s, suspect, question)
     except RuntimeError:
         s.questions_used -= 1
         raise HTTPException(503, "Os suspeitos estão em silêncio (IA indisponível). Tente de novo.")
+    record_response(s, suspect.id, provider, started)
     s.histories.setdefault(suspect.id, []).extend(
         [{"role": "user", "text": question}, {"role": "assistant", "text": answer}]
     )
@@ -275,6 +290,8 @@ async def interrogate(case_id: str, req: InterrogateRequest, request: Request) -
     same = [x for x in s.case.suspects if not x.nationality and (x.look.gender == "feminino") == female]
     slot = next((i for i, x in enumerate(same) if x.id == suspect.id), 0)
     voice = voice_for(suspect.nationality, female, suspect.speaks_portuguese, slot)
+    if s.case.language == "en":
+        voice = ("af_heart" if female else "am_michael", "en-us", 1.0)
     kokoro: KokoroVoice = app.state.kokoro
     audio_urls: list[str] = []
     if kokoro.enabled:
@@ -294,7 +311,7 @@ async def interrogate(case_id: str, req: InterrogateRequest, request: Request) -
         answer=answer,
         emotion=emotion,
         questions_left=s.questions_left,
-        provider=provider,
+        provider="withheld",
         audio_url=audio_urls[0] if audio_urls else None,
         audio_urls=audio_urls,
     )
@@ -381,9 +398,12 @@ async def interrogate_stream(case_id: str, req: InterrogateRequest, request: Req
     same = [x for x in s.case.suspects if not x.nationality and (x.look.gender == "feminino") == female]
     slot = next((i for i, x in enumerate(same) if x.id == suspect.id), 0)
     voice = voice_for(suspect.nationality, female, suspect.speaks_portuguese, slot)
+    if s.case.language == "en":
+        voice = ("af_heart" if female else "am_michael", "en-us", 1.0)
     kokoro: KokoroVoice = app.state.kokoro
     loop = asyncio.get_running_loop()
     voice_queue: asyncio.Queue = asyncio.Queue()
+    stream_voice_jobs: list[asyncio.Future] = []
 
     async def voice_worker() -> None:
         # Gera as vozes na ordem dos trechos, uma por vez, com prioridade sobre a intro em fundo.
@@ -397,7 +417,9 @@ async def interrogate_stream(case_id: str, req: InterrogateRequest, request: Req
                 name, lang, speed = voice
                 if not lang.startswith("en") and speech_language(text, question) == "en":
                     lang = "en-us"  # resposta em inglês: lê com pronúncia inglesa (o sotaque fica na voz)
-                fut.set_result(await kokoro.synth(text, name, lang, speed))
+                audio = await kokoro.synth(text, name, lang, speed)
+                if not fut.done():
+                    fut.set_result(audio)
         finally:
             kokoro.hold(False)
 
@@ -407,6 +429,7 @@ async def interrogate_stream(case_id: str, req: InterrogateRequest, request: Req
         return f"data: {json.dumps(payload, ensure_ascii=False)}\n\n"
 
     async def gen():
+        started = time.perf_counter()
         chunker = Chunker()
         full = ""
         emotion = "calmo"
@@ -416,7 +439,9 @@ async def interrogate_stream(case_id: str, req: InterrogateRequest, request: Req
 
         def guard(before: str, piece: str) -> tuple[str, bool]:
             """Ninguém repete as instruções; o culpado nunca confessa nem entrega o que fazia."""
-            swap = guard_answer(suspect, before + " " + piece, said, question)
+            swap = guard_answer(suspect, before + " " + piece, said, question, s.case.language)
+            if swap:
+                s.guard_count += 1
             return (swap, True) if swap else (piece, False)
 
         def piece_event(text: str) -> str:
@@ -424,6 +449,7 @@ async def interrogate_stream(case_id: str, req: InterrogateRequest, request: Req
             if worker is not None:
                 fut = loop.create_future()
                 s.voice_jobs.append(fut)
+                stream_voice_jobs.append(fut)
                 voice_queue.put_nowait((fut, text))
                 url = f"/api/cases/{s.id}/voice/{len(s.voice_jobs) - 1}"
             return event({"type": "piece", "text": text, "audio_url": url})
@@ -444,6 +470,7 @@ async def interrogate_stream(case_id: str, req: InterrogateRequest, request: Req
                         if guard_tripped:
                             break
                     if len(full) >= MAX_ANSWER_CHARS:
+                        s.guard_count += 1
                         guard_tripped = True  # fala longa demais: para aqui (texto e voz)
                         break
             if not guard_tripped:
@@ -465,9 +492,10 @@ async def interrogate_stream(case_id: str, req: InterrogateRequest, request: Req
             if not completed and worker is not None:
                 # O jogador saiu no meio (aba fechada, 4G caiu): não gasta voz paga com o resto.
                 worker.cancel()
-                for fut in s.voice_jobs:
-                    if fut is not None and not fut.done():
+                for fut in stream_voice_jobs:
+                    if not fut.done():
                         fut.set_result(None)
+        record_response(s, suspect.id, provider, started)
         s.histories.setdefault(suspect.id, []).extend(
             [{"role": "user", "text": question}, {"role": "assistant", "text": full}]
         )
@@ -477,7 +505,7 @@ async def interrogate_stream(case_id: str, req: InterrogateRequest, request: Req
                 "answer": full,
                 "emotion": emotion,
                 "questions_left": s.questions_left,
-                "provider": provider,
+                "provider": "withheld",
             }
         )
 
@@ -573,7 +601,9 @@ async def transcribe_question(
     curta (português virava inglês, até coreano), e forçar o idioma errado faz o Whisper TRADUZIR
     (com notas de confiança quase iguais). Sem "prompt" de dica: com silêncio ele repete a dica.
     """
-    _session(case_id)
+    session = _session(case_id)
+    if session.case.language == "en":
+        language = "en"
     _limit("transcribe", request)
     key = os.getenv("GROQ_API_KEY")
     if not key:
@@ -608,6 +638,8 @@ async def transcribe_question(
 @app.post("/api/cases/{case_id}/accuse", response_model=AccuseResponse)
 async def accuse(case_id: str, req: AccuseRequest) -> AccuseResponse:
     s = _session(case_id)
+    if s.finished:
+        raise HTTPException(409, "Este caso já foi encerrado.")
     if not s.case.suspect(req.suspect_id):
         raise HTTPException(400, "Suspeito inválido.")
     s.finished = True
@@ -620,3 +652,21 @@ async def accuse(case_id: str, req: AccuseRequest) -> AccuseResponse:
         culprit_name=culprit.name,
         explanation=s.case.solution,
     )
+
+
+def record_response(s: GameSession, suspect_id: str, provider: str, started: float) -> None:
+    engine = next((p for p in getattr(_llm(), "providers", []) if p.name == provider), None)
+    s.response_metrics.append({"suspect_id": suspect_id, "provider": provider,
+        "model": (getattr(engine, "last_model", None) or getattr(engine, "model", None)) if engine else None,
+        "latency_ms": round((time.perf_counter() - started) * 1000, 2)})
+
+
+@app.get("/api/cases/{case_id}/ai-report", response_model=AIReport)
+async def ai_report(case_id: str, response: Response) -> AIReport:
+    s = _session(case_id)
+    if not s.finished:
+        raise HTTPException(403, "Available only after the case is closed.")
+    response.headers["Cache-Control"] = "private, no-store"
+    return AIReport(suspects=[{"suspect_id": x.id, "name": x.name,
+        "prompt": s.prompt_slices.get(x.id, build_suspect_prompt(s.case, x))} for x in s.case.suspects],
+        responses=s.response_metrics, guard_count=s.guard_count)

@@ -1,4 +1,5 @@
 import { API_BASE } from '../api'
+import { getLocale } from '../i18n'
 // Síntese de voz via Web Speech API (speechSynthesis) para narrador e policial.
 
 import { getVolume, onSoundChange } from './ambience'
@@ -7,6 +8,7 @@ let cachedVoices: SpeechSynthesisVoice[] = []
 // Mantém referência global para evitar coleta de lixo prematura do utterance no Chrome
 let activeUtterance: SpeechSynthesisUtterance | null = null
 let cancelledByUser = false
+let browserStartTimer: number | null = null
 
 function refreshVoices(): void {
   if (typeof window === 'undefined' || !('speechSynthesis' in window)) return
@@ -29,9 +31,10 @@ if (typeof window !== 'undefined' && 'speechSynthesis' in window) {
   }
 }
 
-function findPortugueseVoice(): SpeechSynthesisVoice | null {
+function findSpeechVoice(): SpeechSynthesisVoice | null {
   refreshVoices()
-  const pt = cachedVoices.filter((v) => v.lang.toLowerCase().replace('_', '-').startsWith('pt'))
+  const language = getLocale() === 'en' ? 'en' : 'pt'
+  const pt = cachedVoices.filter((v) => v.lang.toLowerCase().replace('_', '-').startsWith(language))
   if (pt.length === 0) return null
   // Vozes neurais do sistema soam bem menos robóticas (Edge: "Natural"/"Online"; Chrome: "Google").
   const score = (v: SpeechSynthesisVoice) =>
@@ -78,6 +81,10 @@ export interface VoiceSource {
 let speakToken = 0
 
 export function stopSpeaking(): void {
+  if (browserStartTimer !== null) {
+    window.clearTimeout(browserStartTimer)
+    browserStartTimer = null
+  }
   cancelledByUser = true
   activeUtterance = null
   speakToken++
@@ -114,6 +121,7 @@ export function speak(
     void neuralUrl(source.caseId, source.line).then((url) => {
       if (token !== speakToken) return // já trocou de fala
       if (!url) {
+        if (getLocale() === 'en' && speakBrowser(text, speaker, onEnd)) return
         // Sem voz neural (cota do dia acabou): fica só a legenda. A voz do navegador soa robótica.
         onEnd?.()
         return
@@ -141,13 +149,14 @@ function speakBrowser(text: string, speaker: 'narrador' | 'policial', onEnd?: ()
     return false
   }
 
-  const voice = findPortugueseVoice()
+  const voice = findSpeechVoice()
   if (!voice) {
     return false
   }
 
   try {
     cancelledByUser = false
+    const token = speakToken
     const utterance = new SpeechSynthesisUtterance(text)
     utterance.voice = voice
     utterance.lang = voice.lang || 'pt-BR'
@@ -163,8 +172,10 @@ function speakBrowser(text: string, speaker: 'narrador' | 'policial', onEnd?: ()
 
     let finished = false
     const handleFinish = () => {
-      if (finished) return
+      if (finished || token !== speakToken) return
       finished = true
+      if (browserStartTimer !== null) window.clearTimeout(browserStartTimer)
+      browserStartTimer = null
       if (activeUtterance === utterance) {
         activeUtterance = null
       }
@@ -175,11 +186,24 @@ function speakBrowser(text: string, speaker: 'narrador' | 'policial', onEnd?: ()
 
     utterance.onend = handleFinish
     utterance.onerror = handleFinish
+    utterance.onstart = () => {
+      if (token !== speakToken) return
+      if (browserStartTimer !== null) window.clearTimeout(browserStartTimer)
+      browserStartTimer = null
+    }
 
     activeUtterance = utterance
+    // Some browsers silently block synthesis started after an asynchronous fetch.
+    browserStartTimer = window.setTimeout(() => {
+      if (token !== speakToken) return
+      window.speechSynthesis.cancel()
+      handleFinish()
+    }, 1500)
     window.speechSynthesis.speak(utterance)
     return true
   } catch {
+    if (browserStartTimer !== null) window.clearTimeout(browserStartTimer)
+    browserStartTimer = null
     activeUtterance = null
     return false
   }

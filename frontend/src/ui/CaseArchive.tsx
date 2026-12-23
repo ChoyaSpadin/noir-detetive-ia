@@ -1,5 +1,8 @@
+import { t } from '../i18n'
 import { useState } from 'react'
 import library from '../data/caseLibrary.json'
+import englishHotel from '../data/hotelAurora.en.json'
+import { getLocale } from '../i18n'
 import { foreignBadge } from './language'
 
 export interface LibraryCase {
@@ -25,7 +28,9 @@ interface CaseArchiveProps {
  */
 export function CaseArchive({ serverReady, loading, onOpen }: CaseArchiveProps) {
   const [openId, setOpenId] = useState<string | null>(null)
-  const chosen = CASES.find((c) => c.id === openId) ?? null
+  const english = getLocale() === 'en'
+  const cases: LibraryCase[] = CASES.map((c) => english && c.id === 'hotel-aurora' ? englishHotel : c)
+  const chosen = cases.find((c) => c.id === openId && (!english || c.id === 'hotel-aurora')) ?? null
 
   const openButton = (id: string | null, label: string) => (
     <button
@@ -34,7 +39,7 @@ export function CaseArchive({ serverReady, loading, onOpen }: CaseArchiveProps) 
       onClick={() => onOpen(id)}
       disabled={loading || !serverReady}
     >
-      {loading ? 'Abrindo dossiê...' : serverReady ? label : 'Acordando a delegacia...'}
+      {loading ? t("Abrindo dossiê...") : serverReady ? label : t("Acordando a delegacia...")}
     </button>
   )
 
@@ -42,14 +47,14 @@ export function CaseArchive({ serverReady, loading, onOpen }: CaseArchiveProps) 
     return (
       <div className="archive-detail">
         <button type="button" className="btn btn-secondary btn-small archive-back" onClick={() => setOpenId(null)}>
-          ‹ Voltar ao arquivo
+          {t("‹ Voltar ao arquivo")}
         </button>
-        <span className="noir-badge">PASTA {CASES.indexOf(chosen) + 1} • CONFIDENCIAL</span>
+        <span className="noir-badge">{t('PASTA')} {cases.indexOf(chosen) + 1} • {t('CONFIDENCIAL')}</span>
         <h2 className="briefing-title">{chosen.title}</h2>
         <p className="briefing-setting">📍 {chosen.setting}</p>
         <p className="briefing-intro">{chosen.intro}</p>
         <div className="victim-box">
-          <span className="victim-label">VÍTIMA</span>
+          <span className="victim-label">{t("VÍTIMA")}</span>
           <strong className="victim-name">{chosen.victim}</strong>
         </div>
         <div className="briefing-suspects-preview">
@@ -63,22 +68,23 @@ export function CaseArchive({ serverReady, loading, onOpen }: CaseArchiveProps) 
             </div>
           ))}
         </div>
-        {openButton(chosen.id, 'Assumir o caso')}
-        {!serverReady && <p className="archive-wake">O servidor grátis estava dormindo. Leva até 1 minuto na primeira visita.</p>}
+        {openButton(chosen.id, t("Assumir o caso"))}
+        {!serverReady && <p className="archive-wake">{t("O servidor grátis estava dormindo. Leva até 1 minuto na primeira visita.")}</p>}
       </div>
     )
   }
 
   return (
     <div className="archive">
-      <p className="archive-hint">Escolha uma pasta do arquivo da delegacia.</p>
+      <p className="archive-hint">{t("Escolha uma pasta do arquivo da delegacia.")}</p>
       <div className="archive-grid">
-        {CASES.map((c, i) => {
+        {cases.map((c, i) => {
           const foreign = c.suspects.map(foreignBadge).find(Boolean)
           return (
-            <button key={c.id} type="button" className="archive-folder" onClick={() => setOpenId(c.id)}>
+            <button key={c.id} type="button" className="archive-folder" disabled={english && c.id !== 'hotel-aurora'} onClick={() => setOpenId(c.id)}>
               <span className="archive-folder-tab">Nº {String(i + 1).padStart(3, '0')}</span>
               <strong>{c.title}</strong>
+              {english && c.id !== 'hotel-aurora' && <span>{t('Somente em português')}</span>}
               <span className="archive-folder-setting">{c.setting}</span>
               {foreign && <span className="foreign-badge">{foreign}</span>}
             </button>
@@ -88,16 +94,17 @@ export function CaseArchive({ serverReady, loading, onOpen }: CaseArchiveProps) 
           type="button"
           className="archive-folder archive-folder-new"
           onClick={() => onOpen(null)}
-          disabled={loading || !serverReady}
+          disabled={english || loading || !serverReady}
         >
-          <span className="archive-folder-tab">INÉDITO</span>
-          <strong>Caso novo escrito pela IA</strong>
+          <span className="archive-folder-tab">{t("INÉDITO")}</span>
+          <strong>{t("Caso novo escrito pela IA")}</strong>
+          {english && <span>{t('Somente em português')}</span>}
           <span className="archive-folder-setting">
-            {serverReady ? 'Ninguém nunca viu este caso. Pode levar alguns segundos.' : 'Disponível assim que a delegacia acordar...'}
+            {serverReady ? t("Ninguém nunca viu este caso. Pode levar alguns segundos.") : t("Disponível assim que a delegacia acordar...")}
           </span>
         </button>
       </div>
-      {!serverReady && <p className="archive-wake">Acordando a delegacia (servidor grátis): leia as pastas enquanto isso.</p>}
+      {!serverReady && <p className="archive-wake">{t("Acordando a delegacia (servidor grátis): leia as pastas enquanto isso.")}</p>}
     </div>
   )
 }

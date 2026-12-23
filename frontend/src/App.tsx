@@ -1,6 +1,8 @@
-import { useState, useRef, useCallback, useEffect, lazy, Suspense } from 'react'
+import { t } from './i18n'
+import { useState, useRef, useCallback, useEffect, useMemo, memo, lazy, Suspense } from 'react'
 import {
   api,
+  ApiError,
   type AccuseResponse,
   type Emotion,
   type PublicCase,
@@ -8,7 +10,10 @@ import {
 import type { CutsceneState } from './scene/Scene'
 
 // O 3D (three + modelos) fica num pacote separado: a interface abre antes da cena carregar.
-const Scene = lazy(() => import('./scene/Scene').then((m) => ({ default: m.Scene })))
+const Scene = memo(lazy(() => import('./scene/Scene').then((m) => ({ default: m.Scene }))))
+const EMPTY_SUSPECTS: PublicCase['suspects'] = []
+import { IllustratedIntro } from './ui/IllustratedIntro'
+import { useLocale, getLocale } from './i18n'
 import { IntroScreen } from './ui/IntroScreen'
 import { CutsceneOverlay } from './ui/CutsceneOverlay'
 import { HUD } from './ui/HUD'
@@ -23,7 +28,15 @@ import { SpeechQueue } from './audio/speechQueue'
 
 type GamePhase = 'intro' | 'cutscene' | 'briefing' | 'playing' | 'verdict'
 
+function completionSignal() {
+  let resolve: () => void = () => {}
+  const promise = new Promise<void>((done) => { resolve = done })
+  return { promise, resolve }
+}
+
 export default function App() {
+  const locale = useLocale()
+  useEffect(() => { document.documentElement.lang = locale === 'en' ? 'en' : 'pt-BR' }, [locale])
   const [phase, setPhase] = useState<GamePhase>('intro')
   const [caseData, setCaseData] = useState<PublicCase | null>(null)
   const [cutsceneIndex, setCutsceneIndex] = useState<number>(0)
@@ -38,6 +51,7 @@ export default function App() {
   const [loadingCase, setLoadingCase] = useState<boolean>(false)
   const [loadingChat, setLoadingChat] = useState<boolean>(false)
   const [loadingAccuse, setLoadingAccuse] = useState<boolean>(false)
+  const [caseClosed, setCaseClosed] = useState(false)
 
   const [caseError, setCaseError] = useState<string | null>(null)
   const [serverReady, setServerReady] = useState(false)
@@ -66,10 +80,13 @@ export default function App() {
     null,
   )
   const speakingTimerRef = useRef<number | null>(null)
+  const requestRef = useRef<AbortController | null>(null)
+  const accusePendingRef = useRef(false)
   const speechRef = useRef<SpeechQueue | null>(null) // fala do suspeito em andamento
 
   useEffect(() => {
     return () => {
+      requestRef.current?.abort()
       stopSpeaking()
       stopAnswer()
       speechRef.current?.stop()
@@ -93,8 +110,11 @@ export default function App() {
     startAmbience('cutscene')
     setLoadingCase(true)
     setCaseError(null)
+    setChatError(null)
+    setAccuseError(null)
+    lastQuestionRef.current = null
     try {
-      const data = await api.newCase(libraryId)
+      const data = await api.newCase(libraryId, getLocale())
       const initialChats: Record<string, ChatMessage[]> = {}
       const initialEmotions: Record<string, Emotion> = {}
       for (const s of data.suspects) {
@@ -102,6 +122,7 @@ export default function App() {
         initialEmotions[s.id] = 'calmo'
       }
       setCaseData(data)
+      setCaseClosed(false)
       setChats(initialChats)
       setEmotions(initialEmotions)
       setQuestionsLeft(data.questions_left)
@@ -121,8 +142,8 @@ export default function App() {
       const msg =
         err instanceof Error
           ? err.message
-          : 'Não foi possível carregar o caso. Verifique a conexão com o servidor.'
-      setCaseError(`Falha ao abrir caso: ${msg}`)
+          : t("Não foi possível carregar o caso. Verifique a conexão com o servidor.")
+      setCaseError(`${t('Falha ao abrir caso:')} ${msg}`)
     } finally {
       setLoadingCase(false)
     }
@@ -140,7 +161,7 @@ export default function App() {
   }, [])
 
   const handleReplayIntro = useCallback(() => {
-    if (!caseData || !caseData.prologue || caseData.prologue.length === 0) {
+    if (requestRef.current || !caseData || !caseData.prologue || caseData.prologue.length === 0) {
       return
     }
     setAccuseOpen(false)
@@ -160,7 +181,9 @@ export default function App() {
 
   const executeQuestion = useCallback(
     async (suspectId: string, question: string, appendPlayerBubble: boolean) => {
-      if (!caseData) return
+      if (!caseData || caseClosed || requestRef.current || accusePendingRef.current) return
+      const controller = new AbortController()
+      requestRef.current = controller
       setLoadingChat(true)
       setChatError(null)
       lastQuestionRef.current = { suspectId, question }
@@ -189,20 +212,28 @@ export default function App() {
           return { ...prev, [suspectId]: list }
         })
       let latest = ''
+      const playback = completionSignal()
       const queue = new SpeechQueue({
         onText: (t) => {
+          if (!t) return
           latest = t
-          setLoadingChat(false) // as reticências somem quando a fala começa
           upsert(t, true)
         },
         onSpeakStart: () => triggerSpeaking(suspectId, 120000),
         onDone: () => {
           if (latest) upsert(latest, false)
           setSpeakingId((prev) => (prev === suspectId ? null : prev))
-          setLoadingChat(false)
+          playback.resolve()
         },
       })
       speechRef.current = queue
+      let timedOut = false
+      // Limita tanto a rede quanto uma reprodução de áudio que nunca termina.
+      const timeout = window.setTimeout(() => {
+        timedOut = true
+        controller.abort()
+        queue.stop()
+      }, 120000)
 
       try {
         await api.interrogateStream(caseData.case_id, suspectId, question, (ev) => {
@@ -215,20 +246,30 @@ export default function App() {
             setQuestionsLeft(ev.questions_left)
             queue.end()
           }
-        })
+        }, controller.signal)
+        await playback.promise
+        if (timedOut) throw new Error(t("a resposta demorou demais; tente novamente"))
       } catch (err) {
+        controller.abort()
         queue.stop()
-        if (latest) upsert(latest, false) // trecho que já chegou fica, sem cursor de digitação
         setSpeakingId((prev) => (prev === suspectId ? null : prev))
+        if (err instanceof ApiError && err.status === 409) {
+          setCaseClosed(true)
+          setAccuseError(err.message)
+          setAccuseOpen(true)
+        }
         const msg =
-          err instanceof Error
+          timedOut ? t("a resposta demorou demais; tente novamente") : err instanceof Error
             ? err.message
-            : 'O suspeito não pôde responder agora.'
-        setChatError(`Não foi possível obter a resposta (${msg}).`)
+            : t("O suspeito não pôde responder agora.")
+        setChatError(`${t('Não foi possível obter a resposta')} (${msg}).`)
+      } finally {
+        window.clearTimeout(timeout)
+        if (requestRef.current === controller) requestRef.current = null
         setLoadingChat(false)
       }
     },
-    [caseData, triggerSpeaking],
+    [caseData, caseClosed, triggerSpeaking],
   )
 
   const handleSendQuestion = useCallback(
@@ -252,7 +293,12 @@ export default function App() {
 
   const handleConfirmAccuse = useCallback(
     async (suspectId: string, reasoning: string) => {
-      if (!caseData) return
+      if (!caseData || caseClosed || accusePendingRef.current) return
+      if (requestRef.current) {
+        setAccuseError(t("Aguarde o suspeito terminar a resposta antes de acusar."))
+        return
+      }
+      accusePendingRef.current = true
       setLoadingAccuse(true)
       setAccuseError(null)
       try {
@@ -262,16 +308,18 @@ export default function App() {
         setSelectedId(res.culprit_id)
         setPhase('verdict')
       } catch (err) {
+        if (err instanceof ApiError && err.status === 409) setCaseClosed(true)
         const msg =
           err instanceof Error
             ? err.message
-            : 'Erro ao registrar acusação.'
-        setAccuseError(`Não foi possível enviar a acusação (${msg}).`)
+            : t("Erro ao registrar acusação.")
+        setAccuseError(`${t('Não foi possível enviar a acusação')} (${msg}).`)
       } finally {
+        accusePendingRef.current = false
         setLoadingAccuse(false)
       }
     },
-    [caseData],
+    [caseData, caseClosed],
   )
 
   const handleNewCaseFromVerdict = useCallback(() => {
@@ -279,10 +327,9 @@ export default function App() {
     setCaseData(null)
     setSelectedId(null)
     setPhase('intro')
-    void handleOpenCase()
-  }, [handleOpenCase])
+  }, [])
 
-  const suspects = caseData?.suspects ?? []
+  const suspects = caseData?.suspects ?? EMPTY_SUSPECTS
   const selectedSuspect =
     suspects.find((s) => s.id === selectedId) ?? suspects[0] ?? null
   const activeSuspectId =
@@ -295,13 +342,13 @@ export default function App() {
       ? (caseData.prologue[cutsceneIndex] ?? caseData.prologue[0] ?? null)
       : null
 
-  const cutsceneState: CutsceneState | null = currentPrologueLine
+  const cutsceneState = useMemo<CutsceneState | null>(() => currentPrologueLine
     ? {
         shot: currentPrologueLine.shot,
         suspectId: currentPrologueLine.suspect_id,
         lineIndex: cutsceneIndex,
       }
-    : null
+    : null, [currentPrologueLine, cutsceneIndex])
 
   return (
     <div className="game-viewport">
@@ -315,6 +362,8 @@ export default function App() {
         onSelect={handleSelectSuspect}
       />
       </Suspense>
+
+      {phase === 'cutscene' && caseData && <IllustratedIntro libraryId={caseData.library_id} lines={caseData.prologue} index={cutsceneIndex} />}
 
       {phase === 'cutscene' &&
         caseData &&
@@ -378,13 +427,13 @@ export default function App() {
                 ? (emotions[selectedSuspect.id] ?? 'calmo')
                 : 'calmo'
             }
-            questionsLeft={questionsLeft}
-            loading={loadingChat}
+            questionsLeft={caseClosed ? 0 : questionsLeft}
+            loading={loadingChat || loadingAccuse}
             error={chatError}
             onSendQuestion={handleSendQuestion}
             onRetryLastQuestion={handleRetryLastQuestion}
             onTranscribe={(audio, lang) =>
-              caseData ? api.transcribe(caseData.case_id, audio, lang) : Promise.reject(new Error('Caso não carregado.'))
+              caseData ? api.transcribe(caseData.case_id, audio, lang) : Promise.reject(new Error(t("Caso não carregado.")))
             }
             onStartVoice={() => speechRef.current?.stop()}
             onOpenAccuse={() => {
@@ -400,11 +449,21 @@ export default function App() {
           suspects={suspects}
           initialSuspectId={selectedSuspect?.id ?? null}
           loading={loadingAccuse}
+          closed={caseClosed}
           error={accuseError}
           onConfirm={(suspectId, reasoning) =>
             void handleConfirmAccuse(suspectId, reasoning)
           }
-          onClose={() => setAccuseOpen(false)}
+          onClose={() => {
+            setAccuseOpen(false)
+            if (caseClosed) {
+              setChatError(null)
+              setAccuseError(null)
+              lastQuestionRef.current = null
+              setCaseData(null)
+              setPhase('intro')
+            }
+          }}
         />
       )}
 
@@ -412,6 +471,7 @@ export default function App() {
 
       {phase === 'verdict' && verdict && (
         <VerdictScreen
+          caseId={caseData!.case_id}
           verdict={verdict}
           loading={loadingCase}
           error={caseError}

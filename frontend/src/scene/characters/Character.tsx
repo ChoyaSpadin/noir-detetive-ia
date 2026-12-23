@@ -2,9 +2,9 @@
 // O corpo base vem só de roupa íntima: dividimos a malha por osso dominante de cada triângulo
 // (cabeça/mãos = pele; tronco/braços = paletó; pernas = calça; pés = sapato; faixa frontal = gravata)
 // e trocamos os materiais. Cabelo e chapéu são presos ao osso da cabeça.
-import { useAnimations, useGLTF } from '@react-three/drei'
-import { useFrame } from '@react-three/fiber'
-import { useEffect, useMemo, useRef } from 'react'
+import { useGLTF } from '@react-three/drei'
+import { useFrame, useThree } from '@react-three/fiber'
+import { useEffect, useLayoutEffect, useMemo, useRef } from 'react'
 import * as THREE from 'three'
 import { SkeletonUtils } from 'three-stdlib'
 const cloneSkinned = SkeletonUtils.clone
@@ -36,12 +36,12 @@ export interface Outfit {
   beard?: boolean
   headwear: Headwear
   headwearColor?: string
-  silhouette?: boolean // tudo preto e sem rosto (cena do crime)
   front?: Front // padrão: terno nos homens
   shirt?: string // cor da camisa ou do avental
 }
 
 export interface CharacterProps {
+  active?: boolean
   outfit: Outfit
   clip: ClipName
   /** Velocidade da animação (nervoso = mais rápido). */
@@ -265,12 +265,8 @@ function smoothCloth(geo: THREE.BufferGeometry, part: Uint8Array, index: THREE.B
 
 /** Geometria da instância: compartilha os atributos e só acrescenta as cores do figurino. */
 function paintGeometry(base: THREE.BufferGeometry, colors: string[]): THREE.BufferGeometry {
-  const geo = new THREE.BufferGeometry()
-  for (const [name, attr] of Object.entries(base.attributes)) geo.setAttribute(name, attr)
-  geo.setIndex(base.getIndex())
-  for (const g of base.groups) geo.addGroup(g.start, g.count, g.materialIndex)
-  geo.boundingBox = base.boundingBox
-  geo.boundingSphere = base.boundingSphere
+  // Own the GPU buffers: disposing one character must not invalidate another.
+  const geo = base.clone()
   const parts = base.userData.parts as Uint8Array
   const palette = colors.map((c) => new THREE.Color(c))
   const col = new Float32Array(parts.length * 3)
@@ -325,28 +321,34 @@ function attachToBone(root: THREE.Object3D, bone: THREE.Object3D, obj: THREE.Obj
   bone.add(obj)
 }
 
-export function Character({ outfit, clip, speed = 1, once = false, headTilt, spineLean = 0 }: CharacterProps) {
+export function Character({ active = true, outfit, clip, speed = 1, once = false, headTilt, spineLean = 0 }: CharacterProps) {
+  const { gl, camera, scene: world } = useThree()
   const base = useGLTF(MODEL(outfit.body))
   const { animations } = useGLTF(ANIMS)
   const hairGltf = useGLTF(HAIR(outfit.hair === 'none' ? 'buzzed' : outfit.hair))
   const beardGltf = useGLTF('/models/hair/hair_beard.glb')
   const group = useRef<THREE.Group>(null)
 
-  const { scene, head, spine } = useMemo(() => {
+  const { scene, head, spine, ownedGeometries, ownedMaterials, skeletons } = useMemo(() => {
     const t0 = performance.now()
+    const sharedGeometries = new Set<THREE.BufferGeometry>()
+    const sharedMaterials = new Set<THREE.Material>()
+    for (const source of [base.scene, hairGltf.scene, beardGltf.scene]) {
+      source.traverse((object) => {
+        if (!(object instanceof THREE.Mesh)) return
+        sharedGeometries.add(object.geometry)
+        for (const material of Array.isArray(object.material) ? object.material : [object.material]) sharedMaterials.add(material)
+      })
+    }
     const scene = cloneSkinned(base.scene) as THREE.Group
-    const sil = outfit.silhouette === true
     const skinMat = (orig: THREE.Material) => {
-      if (sil) return fabric('#030304', 1)
       const m = (orig as THREE.MeshStandardMaterial).clone()
       m.vertexColors = false // o glTF liga isso; as cores por vértice são só do tecido
       if (outfit.skinTint) m.color.set(outfit.skinTint)
       return m
     }
-    const clothColors = sil
-      ? ['#050507', '#050507', '#050507', '#020203', '#050507', '#050507']
-      : [outfit.jacket, outfit.jacket, outfit.pants, outfit.shoes ?? '#151210', outfit.accent, outfit.shirt ?? '#a9a295']
-    const clothMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: sil ? 1 : 0.82, metalness: 0.02 })
+    const clothColors = [outfit.jacket, outfit.jacket, outfit.pants, outfit.shoes ?? '#151210', outfit.accent, outfit.shirt ?? '#a9a295']
+    const clothMat = new THREE.MeshStandardMaterial({ vertexColors: true, roughness: 0.82, metalness: 0.02 })
 
     let head: THREE.Bone | null = null
     let spine: THREE.Bone | null = null
@@ -366,8 +368,6 @@ export function Character({ outfit, clip, speed = 1, once = false, headTilt, spi
         const dressed = dressGeometry(mesh, outfit.front ?? 'none')
         mesh.geometry = paintGeometry(dressed, clothColors)
         mesh.material = [skinMat(mesh.material as THREE.Material), clothMat]
-      } else if (sil) {
-        mesh.visible = false // olhos e sobrancelhas somem na silhueta
       } else if (/Hair/.test(name)) {
         const m = (mesh.material as THREE.MeshStandardMaterial).clone()
         m.color.set(outfit.hairColor)
@@ -377,7 +377,7 @@ export function Character({ outfit, clip, speed = 1, once = false, headTilt, spi
 
     if (head) {
       const h = head as THREE.Bone
-      if (outfit.hair !== 'none' && !sil) {
+      if (outfit.hair !== 'none') {
         const hair = hairGltf.scene.clone(true)
         hair.traverse((o) => {
           const m = o as THREE.Mesh
@@ -390,7 +390,7 @@ export function Character({ outfit, clip, speed = 1, once = false, headTilt, spi
         })
         attachToBone(scene, h, hair)
       }
-      if (outfit.beard && !sil) {
+      if (outfit.beard) {
         const beard = beardGltf.scene.clone(true)
         beard.traverse((o) => {
           const m = o as THREE.Mesh
@@ -403,7 +403,7 @@ export function Character({ outfit, clip, speed = 1, once = false, headTilt, spi
         attachToBone(scene, h, beard)
       }
       if (outfit.headwear !== 'none') {
-        const hat = makeHat(outfit.headwear, sil ? '#050507' : (outfit.headwearColor ?? '#1b1b1f'))
+        const hat = makeHat(outfit.headwear, outfit.headwearColor ?? '#1b1b1f')
         // Topo da cabeça no espaço do personagem (altura ~1,77 m na pose de bind).
         const top = outfit.body === 'male' ? 1.74 : 1.71
         hat.position.set(0, top, -0.01)
@@ -412,14 +412,38 @@ export function Character({ outfit, clip, speed = 1, once = false, headTilt, spi
       }
     }
     if (import.meta.env.DEV) console.info(`[Character] ${outfit.body}/${outfit.hair} montado em ${(performance.now() - t0).toFixed(0)} ms`)
-    return { scene, head: head as THREE.Bone | null, spine: spine as THREE.Bone | null }
+    const ownedGeometries = new Set<THREE.BufferGeometry>()
+    const ownedMaterials = new Set<THREE.Material>([clothMat])
+    const skeletons = new Set<THREE.Skeleton>()
+    scene.traverse((object) => {
+      if (!(object instanceof THREE.Mesh)) return
+      if (!sharedGeometries.has(object.geometry)) ownedGeometries.add(object.geometry)
+      for (const material of Array.isArray(object.material) ? object.material : [object.material]) {
+        if (!sharedMaterials.has(material)) ownedMaterials.add(material)
+      }
+      if (object instanceof THREE.SkinnedMesh) skeletons.add(object.skeleton)
+    })
+    return { scene, head: head as THREE.Bone | null, spine: spine as THREE.Bone | null, ownedGeometries, ownedMaterials, skeletons }
   }, [base.scene, hairGltf.scene, beardGltf.scene, outfit])
 
-  const { actions, mixer } = useAnimations(animations, group)
+  // Suspense can mount the model after the set's warmup has already run.
+  useLayoutEffect(() => {
+    if (active) gl.compile(scene, camera, world)
+  }, [active, gl, scene, camera, world])
+
+  const mixer = useMemo(() => new THREE.AnimationMixer(scene), [scene])
+  useEffect(() => () => {
+    mixer.stopAllAction()
+    mixer.uncacheRoot(scene)
+    for (const geometry of ownedGeometries) geometry.dispose()
+    for (const material of ownedMaterials) material.dispose()
+    for (const skeleton of skeletons) skeleton.dispose()
+  }, [mixer, scene, ownedGeometries, ownedMaterials, skeletons])
 
   useEffect(() => {
-    const action = actions[clip]
-    if (!action) return
+    const animation = animations.find((animation) => animation.name === clip)
+    if (!animation) return
+    const action = mixer.clipAction(animation)
     action.reset()
     action.setLoop(once ? THREE.LoopOnce : THREE.LoopRepeat, Infinity)
     action.clampWhenFinished = once
@@ -427,7 +451,7 @@ export function Character({ outfit, clip, speed = 1, once = false, headTilt, spi
     return () => {
       action.fadeOut(0.35)
     }
-  }, [actions, clip, once])
+  }, [animations, mixer, clip, once])
 
   useEffect(() => {
     mixer.timeScale = speed
@@ -436,6 +460,13 @@ export function Character({ outfit, clip, speed = 1, once = false, headTilt, spi
   // Emoções somadas por cima da animação (depois do mixer, que roda antes no mesmo frame).
   const tilt = useRef({ x: 0, y: 0, lean: 0 })
   useFrame((_, delta) => {
+    if (!active) return
+    let ancestor: THREE.Object3D | null = group.current
+    while (ancestor) {
+      if (!ancestor.visible) return
+      ancestor = ancestor.parent
+    }
+    mixer.update(Math.min(delta, 0.05))
     const t = tilt.current
     const k = 1 - Math.exp(-6 * Math.min(delta, 0.05))
     t.x += ((headTilt?.x ?? 0) - t.x) * k

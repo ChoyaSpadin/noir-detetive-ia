@@ -708,6 +708,7 @@ body,
 
 .chat-input {
   flex: 1;
+  min-width: 0;
   min-height: 44px;
   background: rgba(7, 8, 12, 0.75);
   border: 1px solid rgba(232, 226, 212, 0.22);
@@ -1503,4 +1504,38 @@ body,
 
 .intro-card:has(.archive) {
   max-width: 760px;
+}
+
+/* Sobre o canvas animado, fundos quase opacos evitam o custo do blur no celular. */
+@media (max-width: 900px) {
+  .modal-backdrop,
+  .glass-card,
+  .hud-bar,
+  .suspect-tab,
+  .chat-sheet,
+  .cutscene-suspect-card,
+  .sound-control {
+    background: rgba(12, 14, 20, 0.97);
+    backdrop-filter: none;
+    -webkit-backdrop-filter: none;
+  }
+}
+
+/* Illustrated cutscene: one image covers the paused Canvas. */
+.illustrated-intro { position: absolute; inset: 0; z-index: 1; overflow: hidden; background: #07080c; }
+.illustrated-intro img { width: 100%; height: 100%; object-fit: cover; animation: intro-pan 24s ease-in-out infinite alternate; }
+.intro-rain { position: absolute; inset: -30%; pointer-events: none; opacity: .13; background: repeating-linear-gradient(106deg, transparent 0 49px, #ccd8e4 50px, transparent 51px 96px); background-size: 113px 270px; animation: intro-rain 1.2s linear infinite; }
+@keyframes intro-pan { from { transform: scale(1.04) translate(-1%, 0); } to { transform: scale(1.13) translate(1%, -1%); } }
+@keyframes intro-rain { to { background-position: -40px 270px; } }
+.locale-selector { display: flex; justify-content: flex-end; gap: 6px; margin-bottom: 12px; }
+.locale-selector [aria-pressed="true"] { border-color: var(--amber); color: var(--amber); }
+.archive-folder:disabled { opacity: .6; cursor: default; }
+.ai-report { margin: 20px 0; text-align: left; width: 100%; }
+.ai-report summary { cursor: pointer; color: var(--amber); padding: 12px 0; }
+.ai-report pre { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 12px; max-height: 320px; overflow-y: auto; }
+.ai-report li { overflow-wrap: anywhere; }
+.ai-report a { color: var(--amber); }
+@media (prefers-reduced-motion: reduce) {
+  .illustrated-intro img, .intro-rain { animation: none; }
+  .intro-rain { display: none; }
 }

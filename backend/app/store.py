@@ -21,6 +21,10 @@ class GameSession:
     created: float = field(default_factory=time.time)
     questions_used: int = 0
     finished: bool = False
+    library_id: str | None = None
+    guard_count: int = 0
+    response_metrics: list[dict] = field(default_factory=list)
+    prompt_slices: dict[str, str] = field(default_factory=dict)
     histories: dict[str, list[Message]] = field(default_factory=dict)
     offline_state: dict[str, dict[str, int]] = field(default_factory=dict)
     voice_jobs: list["asyncio.Future[bytes | None] | None"] = field(default_factory=list)  # falas Kokoro (por frase)

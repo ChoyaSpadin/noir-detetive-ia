@@ -1,7 +1,8 @@
-import { useRef } from 'react'
+import { useEffect, useMemo, useRef } from 'react'
 import { useFrame } from '@react-three/fiber'
 import { MeshReflectorMaterial } from '@react-three/drei'
 import * as THREE from 'three'
+import { createRoomTextures } from './roomTextures'
 import { playThunder } from '../audio/ambience'
 
 interface RoomProps {
@@ -12,6 +13,10 @@ interface RoomProps {
 const CHAIR_X = [-1.15, 0, 1.15] as const
 
 export function Room({ highQuality, active = true }: RoomProps) {
+  const textures = useMemo(() => createRoomTextures(), [])
+  useEffect(() => () => {
+    for (const texture of Object.values(textures)) texture.dispose()
+  }, [textures])
   const windowLightRef = useRef<THREE.PointLight>(null)
   const windowGlassMatRef = useRef<THREE.MeshStandardMaterial>(null)
   const lampGroupRef = useRef<THREE.Group>(null)
@@ -62,7 +67,7 @@ export function Room({ highQuality, active = true }: RoomProps) {
     }
 
     if (windowLightRef.current) {
-      windowLightRef.current.intensity = 1.35 + flashFactor * 14.0
+      windowLightRef.current.intensity = 2.1 + flashFactor * 14.0
     }
     if (windowGlassMatRef.current) {
       windowGlassMatRef.current.emissiveIntensity = 0.55 + flashFactor * 2.8
@@ -72,14 +77,15 @@ export function Room({ highQuality, active = true }: RoomProps) {
   return (
     <group>
       {/* Ambient base light */}
-      <ambientLight intensity={0.28} color="#1a2234" />
+      <hemisphereLight intensity={0.85} color="#9cbbdc" groundColor="#302923" />
+      <directionalLight position={[-3, 3, 3]} color="#a8c7ee" intensity={1.1} />
 
       {/* Cold blue fill light from the window */}
       <pointLight
         ref={windowLightRef}
         position={[0, 2.05, -2.15]}
         color="#5b8fd9"
-        intensity={1.35}
+        intensity={2.1}
         distance={10}
         decay={1.6}
       />
@@ -88,30 +94,32 @@ export function Room({ highQuality, active = true }: RoomProps) {
       <pointLight
         position={[0, 2.4, -3.4]}
         color="#3b68a8"
-        intensity={1.8}
+        intensity={2.4}
         distance={8}
       />
 
       {/* Floor */}
       <mesh rotation={[-Math.PI / 2, 0, 0]} position={[0, 0, 0]} receiveShadow>
         <planeGeometry args={[14, 14]} />
-        {highQuality ? (
+        {highQuality && active ? (
           <MeshReflectorMaterial
-            blur={[200, 60]}
-            resolution={512}
+            map={textures.floor}
+            blur={[120, 40]}
+            resolution={256}
             mixBlur={0.9}
             mixStrength={0.65}
             roughness={0.62}
             depthScale={0.6}
             minDepthThreshold={0.3}
             maxDepthThreshold={1.2}
-            color="#0b0d14"
+            color="#8e969f"
             metalness={0.35}
             mirror={0.3}
           />
         ) : (
           <meshStandardMaterial
-            color="#0b0d14"
+            map={textures.floor}
+            color="#8e969f"
             roughness={0.65}
             metalness={0.25}
           />
@@ -123,22 +131,22 @@ export function Room({ highQuality, active = true }: RoomProps) {
         {/* Bottom wall below window */}
         <mesh position={[0, 0.45, 0]} receiveShadow>
           <boxGeometry args={[12, 0.9, 0.16]} />
-          <meshStandardMaterial color="#0e111a" roughness={0.9} />
+          <meshStandardMaterial map={textures.plaster} color="#a2a8b3" roughness={0.95} />
         </mesh>
         {/* Top wall above window */}
         <mesh position={[0, 3.45, 0]} receiveShadow>
           <boxGeometry args={[12, 1.3, 0.16]} />
-          <meshStandardMaterial color="#0e111a" roughness={0.9} />
+          <meshStandardMaterial map={textures.plaster} color="#a2a8b3" roughness={0.95} />
         </mesh>
         {/* Left wall beside window */}
         <mesh position={[-3.9, 1.85, 0]} receiveShadow>
           <boxGeometry args={[4.2, 1.9, 0.16]} />
-          <meshStandardMaterial color="#0e111a" roughness={0.9} />
+          <meshStandardMaterial map={textures.plaster} color="#a2a8b3" roughness={0.95} />
         </mesh>
         {/* Right wall beside window */}
         <mesh position={[3.9, 1.85, 0]} receiveShadow>
           <boxGeometry args={[4.2, 1.9, 0.16]} />
-          <meshStandardMaterial color="#0e111a" roughness={0.9} />
+          <meshStandardMaterial map={textures.plaster} color="#a2a8b3" roughness={0.95} />
         </mesh>
 
         {/* Window outer frame */}
@@ -189,14 +197,22 @@ export function Room({ highQuality, active = true }: RoomProps) {
         </mesh>
       </group>
 
+      {/* Baked blind shadows: no extra shadow-map pass. */}
+      {[-3.2, 3.2].map((x) => (
+        <mesh key={x} position={[x, 1.95, -2.509]} rotation={[0, 0, -0.18]}>
+          <planeGeometry args={[2.4, 1.65]} />
+          <meshBasicMaterial map={textures.blinds} transparent opacity={0.48} depthWrite={false} polygonOffset polygonOffsetFactor={-1} />
+        </mesh>
+      ))}
+
       {/* Side walls for noir enclosure */}
       <mesh position={[-4.8, 2.0, -0.2]} rotation={[0, Math.PI / 2, 0]}>
         <planeGeometry args={[8, 4.5]} />
-        <meshStandardMaterial color="#090b10" roughness={0.95} />
+        <meshStandardMaterial map={textures.plaster} color="#727e90" roughness={0.95} />
       </mesh>
       <mesh position={[4.8, 2.0, -0.2]} rotation={[0, -Math.PI / 2, 0]}>
         <planeGeometry args={[8, 4.5]} />
-        <meshStandardMaterial color="#090b10" roughness={0.95} />
+        <meshStandardMaterial map={textures.plaster} color="#727e90" roughness={0.95} />
       </mesh>
 
       {/* Interrogation Wooden Table in the center */}
@@ -204,7 +220,7 @@ export function Room({ highQuality, active = true }: RoomProps) {
         {/* Table top */}
         <mesh position={[0, 0.78, 0]} castShadow receiveShadow>
           <boxGeometry args={[3.25, 0.07, 1.05]} />
-          <meshStandardMaterial color="#2c1d13" roughness={0.68} metalness={0.08} />
+          <meshStandardMaterial map={textures.wood} color="#bba28a" roughness={0.72} metalness={0.04} />
         </mesh>
         {/* Table apron frame */}
         <mesh position={[0, 0.71, 0]} castShadow>

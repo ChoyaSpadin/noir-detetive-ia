@@ -1,9 +1,11 @@
+import { t } from '../i18n'
 import { useState, type FormEvent } from 'react'
 import type { PublicSuspect } from '../api'
 
 interface AccuseModalProps {
   suspects: PublicSuspect[]
   initialSuspectId: string | null
+  closed?: boolean
   loading: boolean
   error: string | null
   onConfirm: (suspectId: string, reasoning: string) => void
@@ -14,6 +16,7 @@ export function AccuseModal({
   suspects,
   initialSuspectId,
   loading,
+  closed = false,
   error,
   onConfirm,
   onClose,
@@ -25,7 +28,7 @@ export function AccuseModal({
 
   const handleSubmit = (e: FormEvent) => {
     e.preventDefault()
-    if (!chosenId || loading) return
+    if (!chosenId || loading || closed) return
     onConfirm(chosenId, reasoning.trim())
   }
 
@@ -33,16 +36,16 @@ export function AccuseModal({
     <div className="overlay-screen modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="accuse-modal-title">
       <form className="glass-card modal-card" onSubmit={handleSubmit}>
         <div className="modal-header">
-          <span className="noir-badge badge-danger">DECISÃO FINAL</span>
+          <span className="noir-badge badge-danger">{t("DECISÃO FINAL")}</span>
           <h2 id="accuse-modal-title" className="modal-title">
-            Quem é o culpado?
+            {t("Quem é o culpado?")}
           </h2>
           <p className="modal-subtitle">
-            Esta ação encerra o interrogatório. Escolha o suspeito que cometeu o crime.
+            {t("Esta ação encerra o interrogatório. Escolha o suspeito que cometeu o crime.")}
           </p>
         </div>
 
-        <div className="accuse-suspect-list" role="radiogroup" aria-label="Escolha o suspeito para acusar">
+        <div className="accuse-suspect-list" role="radiogroup" aria-label={t("Escolha o suspeito para acusar")}>
           {suspects.map((s) => {
             const active = s.id === chosenId
             return (
@@ -74,13 +77,13 @@ export function AccuseModal({
         </div>
 
         <label className="accuse-field-label" htmlFor="accuse-reasoning">
-          Por que você acha que foi ele? <span className="optional-hint">(opcional)</span>
+          {t("Por que você acha que foi ele?")} <span className="optional-hint">{t("(opcional)")}</span>
         </label>
         <textarea
           id="accuse-reasoning"
           className="accuse-textarea"
           rows={3}
-          placeholder="Descreva sua linha de dedução, contradições no álibi ou pistas..."
+          placeholder={t("Descreva sua linha de dedução, contradições no álibi ou pistas...")}
           value={reasoning}
           onChange={(e) => setReasoning(e.target.value)}
           disabled={loading}
@@ -93,9 +96,9 @@ export function AccuseModal({
               type="button"
               className="btn btn-secondary btn-small"
               onClick={() => onConfirm(chosenId, reasoning.trim())}
-              disabled={loading || !chosenId}
+              disabled={loading || closed || !chosenId}
             >
-              Tentar de novo
+              {t("Tentar de novo")}
             </button>
           </div>
         )}
@@ -107,14 +110,14 @@ export function AccuseModal({
             onClick={onClose}
             disabled={loading}
           >
-            Voltar
+            {closed ? t("Escolher outro caso") : t("Voltar")}
           </button>
           <button
             type="submit"
             className="btn btn-danger"
-            disabled={!chosenId || loading}
+            disabled={!chosenId || loading || closed}
           >
-            {loading ? 'Registrando acusação...' : 'Confirmar acusação'}
+            {loading ? t("Registrando acusação...") : t("Confirmar acusação")}
           </button>
         </div>
       </form>

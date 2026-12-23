@@ -1,4 +1,5 @@
 // Contrato com o backend (FastAPI). Mantenha em sincronia com backend/app/schemas.py.
+import { t, translateDetail } from './i18n'
 
 export type Emotion = 'calmo' | 'nervoso' | 'irritado' | 'triste' | 'evasivo'
 
@@ -36,6 +37,8 @@ export interface PrologueLine {
 }
 
 export interface PublicCase {
+  language: 'pt' | 'en'
+  library_id: string | null
   prologue: PrologueLine[]
   officer_name: string // ex.: "Sargento Moreira"
   case_id: string
@@ -52,7 +55,7 @@ export interface InterrogateResponse {
   answer: string
   emotion: Emotion
   questions_left: number
-  provider: string
+  provider: string // "withheld"; real provider is available in AIReport after accusation
   audio_url?: string | null // 1ª frase falada
   audio_urls?: string[] // resposta falada, frase por frase
 }
@@ -62,6 +65,30 @@ export interface AccuseResponse {
   culprit_id: string
   culprit_name: string
   explanation: string
+}
+
+export interface NewCaseRequest {
+  library_id?: string | null
+  language?: 'pt' | 'en'
+}
+
+export interface AIResponseMetric {
+  suspect_id: string
+  provider: string
+  model: string | null
+  latency_ms: number
+}
+
+export interface AIPromptSlice {
+  suspect_id: string
+  name: string
+  prompt: string
+}
+
+export interface AIReport {
+  suspects: AIPromptSlice[]
+  responses: AIResponseMetric[]
+  guard_count: number
 }
 
 /** Endereço do servidor. No Render vem só o host (ex.: noir-api.onrender.com): vira https://host. */
@@ -74,6 +101,15 @@ function apiBase(): string {
 export const API_BASE = apiBase()
 const BASE = API_BASE
 
+export class ApiError extends Error {
+  status: number
+
+  constructor(status: number, message: string) {
+    super(translateDetail(message))
+    this.status = status
+  }
+}
+
 async function post<T>(path: string, body: unknown): Promise<T> {
   const res = await fetch(`${BASE}${path}`, {
     method: 'POST',
@@ -81,14 +117,14 @@ async function post<T>(path: string, body: unknown): Promise<T> {
     body: JSON.stringify(body),
   })
   if (!res.ok) {
-    let detail = `Erro ${res.status}`
+    let detail = `${t('Erro')} ${res.status}`
     try {
       const data = await res.json()
       if (data?.detail) detail = String(data.detail)
     } catch {
       /* resposta sem JSON */
     }
-    throw new Error(detail)
+    throw new ApiError(res.status, detail)
   }
   return res.json() as Promise<T>
 }
@@ -105,46 +141,51 @@ async function interrogateStream(
   suspectId: string,
   question: string,
   onEvent: (e: StreamEvent) => void,
+  signal: AbortSignal,
 ): Promise<void> {
   const res = await fetch(`${BASE}/api/cases/${caseId}/interrogate/stream`, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ suspect_id: suspectId, question }),
+    signal,
   })
   if (!res.ok || !res.body) {
-    let detail = `Erro ${res.status}`
+    let detail = `${t('Erro')} ${res.status}`
     try {
       const data = await res.json()
       if (data?.detail) detail = String(data.detail)
     } catch {
       /* sem JSON */
     }
-    throw new Error(detail)
+    throw new ApiError(res.status, detail)
   }
   const reader = res.body.getReader()
-  let sawDone = false
   const decoder = new TextDecoder()
   let buf = ''
-  for (;;) {
-    const { value, done } = await reader.read()
-    if (done) break
-    buf += decoder.decode(value, { stream: true })
-    let sep = buf.indexOf('\n\n')
-    while (sep >= 0) {
-      const block = buf.slice(0, sep)
-      buf = buf.slice(sep + 2)
-      for (const line of block.split('\n')) {
-        if (!line.startsWith('data: ')) continue
-        const ev = JSON.parse(line.slice(6)) as StreamEvent
-        if (ev.type === 'error') throw new Error(ev.detail)
-        if (ev.type === 'done') sawDone = true
-        onEvent(ev)
+  try {
+    for (;;) {
+      const { value, done } = await reader.read()
+      if (done) break
+      buf += decoder.decode(value, { stream: true })
+      let sep = buf.indexOf('\n\n')
+      while (sep >= 0) {
+        const block = buf.slice(0, sep)
+        buf = buf.slice(sep + 2)
+        for (const line of block.split('\n')) {
+          if (!line.startsWith('data: ')) continue
+          const ev = JSON.parse(line.slice(6)) as StreamEvent
+          if (ev.type === 'error') throw new Error(translateDetail(ev.detail))
+          onEvent(ev)
+          if (ev.type === 'done') return
+        }
+        sep = buf.indexOf('\n\n')
       }
-      sep = buf.indexOf('\n\n')
     }
+    throw new Error(t('a conexão caiu no meio da resposta'))
+  } finally {
+    await reader.cancel().catch(() => {})
+    reader.releaseLock()
   }
-  // Conexão caiu no meio (4G, servidor reiniciou): sem isso o chat ficava preso esperando.
-  if (!sawDone) throw new Error('a conexão caiu no meio da resposta')
 }
 
 /** Pergunta falada -> texto (o backend usa o Whisper; entende português e inglês). */
@@ -155,15 +196,20 @@ async function transcribe(caseId: string, audio: Blob, language: 'pt' | 'en'): P
   form.append('language', language) // o jogador escolhe: sem isso o Whisper traduz
   const res = await fetch(`${BASE}/api/cases/${caseId}/transcribe`, { method: 'POST', body: form })
   const data = await res.json().catch(() => null)
-  if (!res.ok) throw new Error(data?.detail ? String(data.detail) : `Erro ${res.status}`)
+  if (!res.ok) throw new Error(data?.detail ? translateDetail(String(data.detail)) : `${t('Erro')} ${res.status}`)
   return String(data?.text ?? '')
 }
 
 export const api = {
   interrogateStream,
   transcribe,
-  newCase: (libraryId?: string | null) =>
-    post<PublicCase>('/api/cases', libraryId ? { library_id: libraryId } : {}),
+  newCase: (libraryId?: string | null, language: 'pt' | 'en' = 'pt') =>
+    post<PublicCase>('/api/cases', { library_id: libraryId, language } satisfies NewCaseRequest),
+  aiReport: async (caseId: string): Promise<AIReport> => {
+    const response = await fetch(`${BASE}/api/cases/${caseId}/ai-report`, { cache: 'no-store' })
+    if (!response.ok) throw new ApiError(response.status, 'Report unavailable')
+    return response.json() as Promise<AIReport>
+  },
   /** true quando o servidor responde (no ar, o servidor grátis pode estar acordando). */
   health: async (): Promise<boolean> => {
     try {

@@ -1,20 +1,22 @@
-import { useState } from 'react'
-import { Canvas } from '@react-three/fiber'
+import { memo, useLayoutEffect, useState } from 'react'
+import { Canvas, useThree } from '@react-three/fiber'
 import { PerformanceMonitor } from '@react-three/drei'
 import {
   EffectComposer,
   Bloom,
   Vignette,
   Noise,
+  ToneMapping,
+  SMAA,
 } from '@react-three/postprocessing'
+import { ToneMappingMode } from 'postprocessing'
+import { NoToneMapping } from 'three'
 import type { Emotion, PrologueShot, PublicSuspect } from '../api'
 import { Room } from './Room'
 import { Rain } from './Rain'
-import { Suspect } from './Suspect'
+import { Suspect, SuspectLights } from './Suspect'
 import { CameraRig } from './CameraRig'
 import { CutsceneCamera } from './CutsceneCamera'
-import { Street } from './sets/Street'
-import { CrimeOffice } from './sets/CrimeOffice'
 
 export interface CutsceneState {
   shot: PrologueShot
@@ -56,10 +58,17 @@ const PLACEHOLDER_SUSPECTS: PublicSuspect[] = [
 ]
 
 const RAIN_POS_ROOM: [number, number, number] = [0, 0, 0]
-const RAIN_POS_STREET: [number, number, number] = [0, 0, -34.2]
-const RAIN_POS_OFFICE: [number, number, number] = [30, 0, 0]
 
-export function Scene({
+// Warm each lighting variant before the first draw after a set/quality change.
+function WarmShaders({ sceneKey }: { sceneKey: string }) {
+  const { gl, scene, camera } = useThree()
+  useLayoutEffect(() => {
+    gl.compile(scene, camera)
+  }, [gl, scene, camera, sceneKey])
+  return null
+}
+
+export const Scene = memo(function Scene({
   suspects,
   selectedId,
   emotions,
@@ -67,7 +76,7 @@ export function Scene({
   cutscene,
   onSelect,
 }: SceneProps) {
-  const [dpr, setDpr] = useState<[number, number]>([1, 1.75])
+  const [dpr, setDpr] = useState<[number, number]>(() => [1, typeof window !== 'undefined' && window.innerWidth < 768 ? 1.5 : 1.75])
   const [highQuality, setHighQuality] = useState<boolean>(() => {
     if (typeof window === 'undefined') return true
     return window.innerWidth >= 768
@@ -76,11 +85,6 @@ export function Scene({
   const visibleSuspects =
     suspects.length > 0 ? suspects : PLACEHOLDER_SUSPECTS
 
-  const isStreetActive = cutscene?.shot === 'establishing'
-  const isOfficeActive =
-    cutscene?.shot === 'crime' ||
-    cutscene?.shot === 'arrival' ||
-    cutscene?.shot === 'officer'
   const isRoomActive = !cutscene || cutscene.shot === 'suspect'
 
   const effectiveSelectedId = cutscene
@@ -88,26 +92,21 @@ export function Scene({
       ? cutscene.suspectId
       : null
     : selectedId
-  const hasSelection = effectiveSelectedId !== null && suspects.length > 0
-
-  const rainPosition = isStreetActive
-    ? RAIN_POS_STREET
-    : isOfficeActive
-      ? RAIN_POS_OFFICE
-      : RAIN_POS_ROOM
 
   return (
     <div className="scene-container">
       <Canvas
+        frameloop={isRoomActive ? 'always' : 'never'}
         dpr={dpr}
         shadows
         camera={{ position: [0, 1.48, 2.8], fov: 46, near: 0.1, far: 25 }}
-        gl={{ antialias: false, powerPreference: 'high-performance' }}
+        gl={{ antialias: false, powerPreference: 'high-performance', toneMapping: NoToneMapping, toneMappingExposure: 1.15 }}
       >
         <color attach="background" args={['#07080c']} />
         <fog attach="fog" args={['#07080c', 3.8, 12.2]} />
 
-        <PerformanceMonitor
+        <WarmShaders sceneKey={`${cutscene?.shot ?? 'room'}-${highQuality}`} />
+        <PerformanceMonitor flipflops={1}
           onDecline={() => {
             setDpr([1, 1])
             setHighQuality(false)
@@ -116,50 +115,29 @@ export function Scene({
             setDpr([1, 1])
             setHighQuality(false)
           }}
-          onIncline={() => {
-            setDpr([1, 1.75])
-            setHighQuality(true)
-          }}
         />
 
-        {cutscene ? (
+        {cutscene?.shot === 'suspect' ? (
           <CutsceneCamera
-            shot={cutscene.shot}
             suspectId={cutscene.suspectId}
-            lineIndex={cutscene.lineIndex}
             suspects={visibleSuspects}
           />
         ) : (
           <CameraRig suspects={visibleSuspects} selectedId={selectedId} />
         )}
 
-        <Rain highQuality={highQuality} position={rainPosition} />
-
-        {/* Set 1: Rua noturna (establishing) */}
-        <group visible={isStreetActive}>
-          <Street highQuality={highQuality} active={isStreetActive} />
-        </group>
-
-        {/* Set 2: Escritório do crime (crime, arrival, officer) */}
-        <group visible={isOfficeActive}>
-          <CrimeOffice
-            phase={cutscene?.shot === 'crime' ? 'crime' : 'investigation'}
-            highQuality={highQuality}
-            active={isOfficeActive}
-            officerSpeaking={cutscene?.shot === 'officer'}
-          />
-        </group>
+        <Rain highQuality={highQuality} position={RAIN_POS_ROOM} />
 
         {/* Set 3: Sala de interrogatório (suspect + jogo principal) */}
         <group visible={isRoomActive}>
           <Room highQuality={highQuality} active={isRoomActive} />
+          <SuspectLights suspects={visibleSuspects} selectedId={effectiveSelectedId} active={isRoomActive} />
           {visibleSuspects.map((suspect, index) => (
             <Suspect
               key={suspect.id}
+              active={isRoomActive}
               suspect={suspect}
               index={index}
-              isSelected={effectiveSelectedId === suspect.id}
-              hasSelection={hasSelection}
               emotion={emotions[suspect.id] ?? 'calmo'}
               isSpeaking={speakingId === suspect.id}
               isIntroducing={
@@ -175,19 +153,19 @@ export function Scene({
           ))}
         </group>
 
-        {highQuality && (
-          <EffectComposer multisampling={0}>
-            <Bloom
+        <EffectComposer multisampling={0}>
+            {highQuality && <Bloom
               luminanceThreshold={0.78}
               luminanceSmoothing={0.35}
-              intensity={0.45}
+              intensity={0.3}
               mipmapBlur
-            />
-            <Vignette offset={0.24} darkness={0.72} />
-            <Noise opacity={0.032} premultiply />
-          </EffectComposer>
-        )}
+            />}
+            <ToneMapping mode={ToneMappingMode.ACES_FILMIC} />
+            <SMAA />
+            <Vignette offset={0.24} darkness={0.42} />
+            <Noise opacity={highQuality ? 0.018 : 0} premultiply />
+        </EffectComposer>
       </Canvas>
     </div>
   )
-}
+})

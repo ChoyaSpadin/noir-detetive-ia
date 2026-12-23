@@ -1,0 +1,21 @@
+{
+  "title": "The Last Note at Hotel Aurora",
+  "setting": "Rio de Janeiro, 1952. A stormy night at Hotel Aurora, Copacabana.",
+  "intro": "At 23:40, Vicente Albuquerque, owner of Hotel Aurora, was found dead in his office beside a half-finished whisky. The doctor smelled bitter almonds: cyanide. Three people had a motive. Rain has closed the streets. Nobody leaves until you solve the case.",
+  "id": "hotel-aurora",
+  "victim": "Vicente Albuquerque",
+  "suspects": [
+    {
+      "name": "Helena Duarte",
+      "role": "Club singer"
+    },
+    {
+      "name": "Otávio Reis",
+      "role": "Partner and accountant"
+    },
+    {
+      "name": "Rosa Lima",
+      "role": "Maid"
+    }
+  ]
+}
