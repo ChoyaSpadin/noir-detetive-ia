@@ -36,7 +36,7 @@ Jogo noir de portfólio, mobile-first: interrogar três suspeitos e acusar. Verd
 - POST /api/cases/{id}/transcribe: multipart audio/language; sessão EN força Whisper en; GET /voice/{n}: WAV dos trechos; GET /api/health.
 
 ## Estado — 23/12/2026
-- Preservadas as alterações locais anteriores de desempenho/visual e bugs de concorrência; sem commit e sem alteração em .env.
+- Preservadas as alterações locais anteriores de desempenho/visual e bugs de concorrência; publicado em 24/12 (commit 9aecc45). Falta: testar em celular físico, medir FPS, 5 ilustrações, regravar GIF do README.
 - Intro ilustrada com movimento/chuva CSS e reduced-motion; suspect permanece 3D; README credita Gemini/Antigravity.
 - Interface PT/EN e Hotel Aurora EN (conteúdo, LLM/offline, guardas, Kokoro, transcrição e veredito); relatório recolhível só após acusar, com links GitHub para evals/redteam.
 - Validação: 84 testes pytest passaram; lint e build passam com avisos; locale/persistência/mensagens conferidos em Node. Windows: usar npm.cmd; pytest temporários/cache em pasta gravável via PYTEST_ADDOPTS.
